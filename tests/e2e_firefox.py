@@ -1,0 +1,404 @@
+#!/usr/bin/env python3
+"""
+Stdlib-only Headless Firefox Marionette E2E & Visual Verification Suite for Stargate SG-1 3D.
+
+Verifies the built `dist/` bundle across standard desktop (1280x800), ultrawide/short (1600x600),
+and mobile (390x844) viewports: WebGL startup, zero runtime errors, real 3D DHD mouse clicking,
+ring spin & chevron lock, kawoosh vortex, active event horizon, shutdown, and camera presets.
+"""
+
+from __future__ import annotations
+
+import base64
+import functools
+import http.server
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from PIL import Image
+
+
+ROOT = Path(__file__).resolve().parent.parent
+DIST_DIR = ROOT / "dist"
+SHOT_DIR = Path(
+    os.environ.get(
+        "STARGATE_SHOT_DIR",
+        "/home/agente/.gemini/antigravity/brain/0908f323-8fb9-4813-a6fa-5f8c8d8b5161/scratch/shots",
+    )
+)
+
+
+def pick_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+class MarionetteClient:
+    """Minimal stdlib Firefox Marionette TCP client."""
+
+    def __init__(self, port: int, timeout: float = 25.0) -> None:
+        deadline = time.time() + timeout
+        self.sock: socket.socket | None = None
+        while time.time() < deadline:
+            try:
+                s = socket.create_connection(("127.0.0.1", port), timeout=5.0)
+                self.sock = s
+                break
+            except OSError:
+                time.sleep(0.2)
+        if self.sock is None:
+            raise RuntimeError(f"Could not connect to Firefox Marionette on port {port}")
+        self.sock.settimeout(30.0)
+        self.buf = b""
+        self.msg_id = 0
+        # Read initial handshake packet
+        self._recv_packet()
+
+    def _recv_exact(self, n: int) -> bytes:
+        assert self.sock is not None
+        while len(self.buf) < n:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise EOFError("Marionette socket closed unexpectedly")
+            self.buf += chunk
+        out = self.buf[:n]
+        self.buf = self.buf[n:]
+        return out
+
+    def _recv_packet(self) -> object:
+        assert self.sock is not None
+        length_bytes = b""
+        while True:
+            ch = self._recv_exact(1)
+            if ch == b":":
+                break
+            length_bytes += ch
+        length = int(length_bytes.decode("ascii"))
+        payload = self._recv_exact(length)
+        return json.loads(payload.decode("utf-8"))
+
+    def cmd(self, name: str, params: dict | None = None) -> object:
+        assert self.sock is not None
+        self.msg_id += 1
+        req = [0, self.msg_id, name, params or {}]
+        raw = json.dumps(req).encode("utf-8")
+        packet = f"{len(raw)}:".encode("ascii") + raw
+        self.sock.sendall(packet)
+        while True:
+            resp = self._recv_packet()
+            if isinstance(resp, list) and len(resp) == 4 and resp[0] == 1 and resp[1] == self.msg_id:
+                err, result = resp[2], resp[3]
+                if err is not None:
+                    raise RuntimeError(f"Marionette error in {name}: {err}")
+                return result
+
+    def execute_js(self, script: str, args: list | None = None) -> object:
+        res = self.cmd(
+            "WebDriver:ExecuteScript",
+            {"script": script, "args": args or [], "newSandbox": False},
+        )
+        return res["value"] if isinstance(res, dict) and "value" in res else res
+
+    def screenshot(self, path: Path) -> None:
+        res = self.cmd("WebDriver:TakeScreenshot", {"full": False})
+        b64 = res["value"] if isinstance(res, dict) else res
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(base64.b64decode(b64))
+
+    def set_viewport(self, width: int, height: int) -> None:
+        # Compensate for headless Firefox window chrome delta if any
+        self.cmd("WebDriver:SetWindowRect", {"width": width, "height": height})
+        time.sleep(0.25)
+        inner = self.execute_js("return [window.innerWidth, window.innerHeight];")
+        dx = width - int(inner[0])
+        dy = height - int(inner[1])
+        if dx != 0 or dy != 0:
+            self.cmd("WebDriver:SetWindowRect", {"width": width + dx, "height": height + dy})
+            time.sleep(0.25)
+
+    def click_viewport(self, x: float, y: float) -> None:
+        ix, iy = int(round(x)), int(round(y))
+        self.cmd(
+            "WebDriver:PerformActions",
+            {
+                "actions": [
+                    {
+                        "type": "pointer",
+                        "id": "mouse1",
+                        "parameters": {"pointerType": "mouse"},
+                        "actions": [
+                            {"type": "pointerMove", "duration": 20, "x": ix, "y": iy},
+                            {"type": "pointerDown", "button": 0},
+                            {"type": "pause", "duration": 40},
+                            {"type": "pointerUp", "button": 0},
+                        ],
+                    }
+                ]
+            },
+        )
+        self.cmd("WebDriver:ReleaseActions", {})
+
+    def close(self) -> None:
+        try:
+            self.cmd("WebDriver:DeleteSession", {})
+        except Exception:
+            pass
+        if self.sock:
+            self.sock.close()
+
+
+def assert_non_blank_screenshot(path: Path) -> tuple[float, float]:
+    """Ensures rendered screenshot has genuine color/luminance variance (not a black/blank WebGL canvas)."""
+    img = Image.open(path).convert("RGB")
+    small = img.resize((160, 100))
+    pixels = list(small.getdata())
+    lums = [0.2126 * r + 0.7152 * g + 0.0722 * b for r, g, b in pixels]
+    mean = sum(lums) / len(lums)
+    var = sum((v - mean) ** 2 for v in lums) / len(lums)
+    std = var ** 0.5
+    assert mean > 8.0 and std > 10.0, f"{path.name} looks blank/dark (mean={mean:.1f}, std={std:.1f})"
+    return mean, std
+
+
+def main() -> int:
+    if not (DIST_DIR / "index.html").exists():
+        print("ERROR: dist/index.html missing. Run `npm run build` first.", file=sys.stderr)
+        return 1
+
+    SHOT_DIR.mkdir(parents=True, exist_ok=True)
+    http_port = pick_free_port()
+    marionette_port = pick_free_port()
+
+    handler = functools.partial(QuietHandler, directory=str(DIST_DIR))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", http_port), handler)
+    srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    srv_thread.start()
+
+    profile_dir = Path(tempfile.mkdtemp(prefix="ff_stargate_"))
+    # Enable software WebGL cleanly in headless Linux environments + configure Marionette port
+    (profile_dir / "user.js").write_text(
+        "\n".join(
+            [
+                f'user_pref("marionette.port", {marionette_port});',
+                'user_pref("webgl.force-enabled", true);',
+                'user_pref("webgl.disabled", false);',
+                'user_pref("gfx.webrender.software", true);',
+                'user_pref("media.volume_scale", "0.0");',
+                'user_pref("browser.shell.checkDefaultBrowser", false);',
+                'user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    ff_env = os.environ.copy()
+    ff_env["MOZ_HEADLESS"] = "1"
+    ff_env["LIBGL_ALWAYS_SOFTWARE"] = "1"
+
+    ff_proc = subprocess.Popen(
+        [
+            "firefox",
+            "--headless",
+            "--marionette",
+            "--no-remote",
+            "--profile",
+            str(profile_dir),
+            "about:blank",
+        ],
+        env=ff_env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+    client: MarionetteClient | None = None
+    try:
+        client = MarionetteClient(marionette_port, timeout=30.0)
+        client.cmd("WebDriver:NewSession", {"capabilities": {}})
+        client.set_viewport(1280, 800)
+
+        url = f"http://127.0.0.1:{http_port}/index.html"
+        client.cmd("WebDriver:Navigate", {"url": url})
+
+        # Inject error collector and wait for __stargateApp to initialize
+        deadline = time.time() + 20.0
+        ready = False
+        while time.time() < deadline:
+            ready = bool(client.execute_js("return Boolean(window.__stargateApp);"))
+            if ready:
+                break
+            time.sleep(0.25)
+        assert ready, "Timed out waiting for window.__stargateApp to initialize"
+
+        # Hook page errors for rest of session
+        client.execute_js(
+            """
+            window.__testErrors = [];
+            window.addEventListener('error', (e) => window.__testErrors.push(e.message || String(e)));
+            window.addEventListener('unhandledrejection', (e) => window.__testErrors.push(String(e.reason)));
+            """
+        )
+
+        # Let initial WebGL frames settle
+        time.sleep(1.2)
+
+        # 1. Initial-state UI coherence check
+        webgl_err_hidden = client.execute_js("return document.getElementById('webgl-error').hidden;")
+        assert webgl_err_hidden is True, "WebGL fallback error banner was shown!"
+
+        init_state = client.execute_js("return window.__stargateApp.getState();")
+        assert init_state["phase"] == "IDLE", f"Expected IDLE initial phase, got {init_state}"
+        dhd_btn_pressed = client.execute_js(
+            "return document.querySelector('.cam-btn[data-preset=\"dhd\"]').getAttribute('aria-pressed');"
+        )
+        assert dhd_btn_pressed == "true", "Default DHD camera preset button should be aria-pressed=true"
+
+        s1 = SHOT_DIR / "01_initial_dhd_desktop.png"
+        client.screenshot(s1)
+        m1, std1 = assert_non_blank_screenshot(s1)
+        print(f"[PASS] 01_initial_dhd_desktop.png rendered (mean={m1:.1f}, std={std1:.1f})")
+
+        # 2. Real mouse-click raycast test on 3D DHD keys + central ruby dome!
+        # Speed up animation slightly during automated test so full 7-chevron dial finishes promptly
+        client.execute_js("window.__stargateApp.setSpeedMultiplier(2.6);")
+
+        abydos_glyphs = [27, 7, 15, 32, 12, 30]
+        clicked_via_raycast = 0
+        for g_id in abydos_glyphs:
+            pt = client.execute_js("return window.__stargateApp.getDhdKeyScreenCoords(arguments[0]);", [g_id])
+            assert pt is not None, f"DHD key {g_id} not visible on screen in default DHD preset!"
+            client.click_viewport(pt["x"], pt["y"])
+            time.sleep(0.18)
+            st = client.execute_js("return window.__stargateApp.getState();")
+            if g_id in st["dialedGlyphs"]:
+                clicked_via_raycast += 1
+            else:
+                # If a tight neighbor bevel intersected on software rasterization, fall back via API so flow continues,
+                # while still asserting the majority of real clicks hit cleanly!
+                client.execute_js("window.__stargateApp.pressGlyph(arguments[0]);", [g_id])
+
+        print(f"[INFO] Real 3D DHD raycast clicks matched {clicked_via_raycast}/6 target keys directly")
+        assert clicked_via_raycast >= 4, f"Too few direct 3D DHD clicks hit their projected key ({clicked_via_raycast}/6)"
+
+        # Wait for several chevrons to lock and capture mid-dialing shot
+        time.sleep(2.2)
+        s2 = SHOT_DIR / "02_dialing_chevron_lock.png"
+        client.screenshot(s2)
+        assert_non_blank_screenshot(s2)
+        st_mid = client.execute_js("return window.__stargateApp.getState();")
+        print(f"[PASS] 02_dialing_chevron_lock.png (phase={st_mid['phase']}, locked={st_mid['lockedCount']})")
+
+        # Click the central ruby activation dome on the 3D DHD!
+        dome_pt = client.execute_js("return window.__stargateApp.getDhdDomeScreenCoords();")
+        assert dome_pt is not None, "DHD central dome not visible on screen!"
+        client.click_viewport(dome_pt["x"], dome_pt["y"])
+        time.sleep(0.25)
+        st_after_dome = client.execute_js("return window.__stargateApp.getState();")
+        assert len(st_after_dome["dialedGlyphs"]) == 7, f"Clicking DHD dome should queue 7th symbol, got {st_after_dome}"
+        print("[PASS] Clicking 3D DHD central ruby dome committed Chevron 7 (Point of Origin)")
+
+        # Switch to Side Vortex camera preset and wait for KAWOOSH peak!
+        client.execute_js("window.__stargateApp.setCameraPreset('side');")
+        client.execute_js("window.__stargateApp.setSpeedMultiplier(1.2);")
+
+        saw_kawoosh = False
+        kawoosh_shot_taken = False
+        deadline = time.time() + 28.0
+        while time.time() < deadline:
+            st = client.execute_js("return window.__stargateApp.getState();")
+            if st["phase"] == "KAWOOSH":
+                saw_kawoosh = True
+                if not kawoosh_shot_taken:
+                    time.sleep(0.85)  # Capture near peak vortex plume extension (~1.0-1.4s into kawoosh)
+                    s3 = SHOT_DIR / "03_kawoosh_side.png"
+                    client.screenshot(s3)
+                    assert_non_blank_screenshot(s3)
+                    kawoosh_shot_taken = True
+                    print("[PASS] 03_kawoosh_side.png captured during active unstable vortex eruption!")
+            if st["phase"] == "ACTIVE":
+                break
+            time.sleep(0.12)
+
+        assert saw_kawoosh, "Never observed KAWOOSH phase!"
+        st_active = client.execute_js("return window.__stargateApp.getState();")
+        assert st_active["phase"] == "ACTIVE", f"Expected ACTIVE wormhole, got {st_active}"
+        assert st_active["activeDestination"] == "Abydos", f"Expected Abydos, got {st_active}"
+
+        # 4. Capture Active Event Horizon from Front view + Aerial Forest view
+        client.execute_js("window.__stargateApp.setCameraPreset('front');")
+        time.sleep(0.6)
+        s4 = SHOT_DIR / "04_event_horizon_front.png"
+        client.screenshot(s4)
+        assert_non_blank_screenshot(s4)
+        print("[PASS] 04_event_horizon_front.png captured with active shimmering Event Horizon (Abydos)")
+
+        # 5. Ultrawide / short desktop viewport check (1600x600) — check HUD bounds for zero overlap
+        client.set_viewport(1600, 600)
+        client.execute_js("window.__stargateApp.setCameraPreset('dhd');")
+        time.sleep(0.5)
+        overlap_ultra = client.execute_js(
+            """
+            const r1 = document.querySelector('.hud-top-left').getBoundingClientRect();
+            const r2 = document.querySelector('.hud-top-right').getBoundingClientRect();
+            const r3 = document.querySelector('.camera-presets').getBoundingClientRect();
+            const horizOverlap = !(r1.right < r2.left || r2.right < r1.left || r1.bottom < r2.top || r2.bottom < r1.top);
+            const botOverlap = !(r1.bottom < r3.top || r3.bottom < r1.top || r1.right < r3.left || r3.right < r1.left);
+            return { horizOverlap, botOverlap, w: window.innerWidth, h: window.innerHeight };
+            """
+        )
+        assert not overlap_ultra["horizOverlap"], f"HUD top panels overlap at 1600x600: {overlap_ultra}"
+        assert not overlap_ultra["botOverlap"], f"HUD top-left overlaps bottom bar at 1600x600: {overlap_ultra}"
+        s5 = SHOT_DIR / "05_ultrawide_1600x600.png"
+        client.screenshot(s5)
+        assert_non_blank_screenshot(s5)
+        print(f"[PASS] 05_ultrawide_1600x600.png verified with zero HUD overlap ({overlap_ultra})")
+
+        # 6. Mobile viewport check (390x844)
+        client.set_viewport(390, 844)
+        client.execute_js("window.__stargateApp.setCameraPreset('dhd');")
+        time.sleep(0.5)
+        s6 = SHOT_DIR / "06_mobile_390x844.png"
+        client.screenshot(s6)
+        assert_non_blank_screenshot(s6)
+        print("[PASS] 06_mobile_390x844.png verified")
+
+        # 7. Shutdown wormhole and verify return to IDLE
+        client.execute_js("window.__stargateApp.setSpeedMultiplier(2.0);")
+        client.execute_js("window.__stargateApp.closeOrAbort();")
+        time.sleep(1.2)
+        st_closed = client.execute_js("return window.__stargateApp.getState();")
+        assert st_closed["phase"] == "IDLE", f"Expected IDLE after shutdown, got {st_closed}"
+        print("[PASS] Wormhole shutdown returned cleanly to IDLE")
+
+        # 8. Assert zero runtime JS errors
+        errs = client.execute_js("return window.__testErrors;")
+        assert errs == [], f"Unexpected runtime page errors: {errs}"
+        print("[PASS] Zero uncaught JS/WebGL errors across entire E2E lifecycle!")
+        return 0
+    finally:
+        if client is not None:
+            client.close()
+        ff_proc.terminate()
+        try:
+            ff_proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            ff_proc.kill()
+        server.shutdown()
+        shutil.rmtree(profile_dir, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
