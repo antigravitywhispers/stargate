@@ -88,7 +88,7 @@ export class SnowyForestEnvironment implements SceneEnvironment {
   private snowUniforms: { uTime: { value: number } } | null = null;
   private skyUniforms: { uTime: { value: number }; uGateGlow: { value: number } } | null = null;
   private moonLight: THREE.DirectionalLight | null = null;
-  private prevFog: THREE.FogBase | null = null;
+  private prevFog: THREE.Fog | THREE.FogExp2 | null = null;
   private prevBg: THREE.Color | THREE.Texture | null = null;
 
   public mount(scene: THREE.Scene, textures: ProceduralTextureSet): void {
