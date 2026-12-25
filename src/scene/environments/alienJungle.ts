@@ -118,7 +118,7 @@ export class AlienJungleEnvironment implements SceneEnvironment {
     const sun = new THREE.DirectionalLight(0xffe6a8, 2.25);
     sun.position.set(-15, 24, 15);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.near = 2;
     sun.shadow.camera.far = 75;
     const d = 19;

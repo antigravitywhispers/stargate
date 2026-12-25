@@ -20,7 +20,9 @@ type ClipId =
   | 'gate_close'
   | 'dial_fail'
   | 'iris_close'
-  | 'iris_open';
+  | 'iris_open'
+  | 'cat_meow'
+  | 'santa_hohoho';
 
 const CLIP_FILES: Readonly<Record<ClipId, string>> = {
   dhd_press_1: './audio/dhd_press_1.mp3',
@@ -36,6 +38,8 @@ const CLIP_FILES: Readonly<Record<ClipId, string>> = {
   dial_fail: './audio/dial_fail.mp3',
   iris_close: './audio/iris_close.mp3',
   iris_open: './audio/iris_open.mp3',
+  cat_meow: './audio/cat_meow.mp3',
+  santa_hohoho: './audio/santa_hohoho.mp3',
 };
 
 interface ActiveLoop {
@@ -313,6 +317,20 @@ export class StargateAudioEngine {
     this.unlock();
     if (!this.playBufferOneShot('iris_open', 0.92, 1.0)) {
       this.playFallbackTone(240, 0.4, 0.18);
+    }
+  }
+
+  public playCatMeow(): void {
+    this.unlock();
+    if (!this.playBufferOneShot('cat_meow', 0.92, 1.0)) {
+      this.playFallbackTone(680, 0.28, 0.14);
+    }
+  }
+
+  public playSantaHoHoHo(): void {
+    this.unlock();
+    if (!this.playBufferOneShot('santa_hohoho', 0.96, 1.0)) {
+      this.playFallbackTone(190, 0.45, 0.16);
     }
   }
 }

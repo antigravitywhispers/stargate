@@ -483,23 +483,28 @@ def main() -> int:
         assert client.execute_js("return document.getElementById('btn-iris').hidden === true;") is True
         print("[PASS] Cleanly switched back to snowy-forest (Iris hidden off-world)")
 
-        # 10. Verify BOTH Holiday Incoming-Wormhole Easter Eggs (Black Cat in Santa Hat + Santa with Present)
+        # 10. Verify ALL FOUR Holiday Incoming-Wormhole Easter Eggs (Low-Poly & HD Cat + Santa, pausing on pad!)
         client.execute_js("window.__stargateApp.setCameraPreset('front');")
-        for kind, shot_name in [("cat", "13_easter_egg_cat.png"), ("santa", "14_easter_egg_santa.png")]:
-            client.execute_js("window.__stargateApp.setSpeedMultiplier(6.0);")
+        for kind, shot_name in [
+            ("cat", "13_easter_egg_cat.png"),
+            ("cat-hd", "14_easter_egg_cat_hd.png"),
+            ("santa", "15_easter_egg_santa.png"),
+            ("santa-hd", "16_easter_egg_santa_hd.png"),
+        ]:
+            client.execute_js("window.__stargateApp.setSpeedMultiplier(8.0);")
             client.execute_js("window.__stargateApp.triggerEasterEgg(arguments[0]);", [kind])
-            # Wait for kawoosh -> active -> visitor stepping down onto front stairs (~5.0s sim time)
             deadline = time.time() + 12.0
             while time.time() < deadline:
                 if client.execute_js("return window.__stargateApp.getState().phase;") == "ACTIVE":
                     break
-                time.sleep(0.1)
-            client.execute_js("window.__stargateApp.setSpeedMultiplier(2.2);")
-            time.sleep(1.35)
+                time.sleep(0.08)
+            # Let visitor walk straight out of the Event Horizon onto the Stargate pad & pause (u ~ 0.30 -> ~3.1s sim time)
+            client.execute_js("window.__stargateApp.setSpeedMultiplier(2.8);")
+            time.sleep(1.15)
             ep = SHOT_DIR / shot_name
             client.screenshot(ep)
             me, se = assert_non_blank_screenshot(ep)
-            print(f"[PASS] {shot_name} ({kind} Easter egg emerging from incoming wormhole) rendered (mean={me:.1f}, std={se:.1f})")
+            print(f"[PASS] {shot_name} ({kind} Easter egg paused on Stargate pad) rendered (mean={me:.1f}, std={se:.1f})")
             client.execute_js("window.__stargateApp.setSpeedMultiplier(1.0);")
             client.execute_js("window.__stargateApp.closeOrAbort();")
             time.sleep(0.25)

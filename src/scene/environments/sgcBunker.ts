@@ -182,7 +182,7 @@ export class SgcBunkerEnvironment implements SceneEnvironment {
     const keyLight = new THREE.DirectionalLight(0xeef6ff, 2.25);
     keyLight.position.set(-4, 11.2, 8.5);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 36;
     const d = 14;

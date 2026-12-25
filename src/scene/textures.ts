@@ -46,7 +46,7 @@ export function createProceduralTextures(): ProceduralTextureSet {
 }
 
 function buildNaquadahTextures(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
-  const size = 512;
+  const size = 256;
   const rng = mulberry32(19970727);
 
   const colorCanvas = document.createElement('canvas');
@@ -66,10 +66,10 @@ function buildNaquadahTextures(): { map: THREE.CanvasTexture; bump: THREE.Canvas
   bCtx.fillRect(0, 0, size, size);
 
   // Broad mineral / metallic patina mottling
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 180; i++) {
     const x = rng() * size;
     const y = rng() * size;
-    const r = 10 + rng() * 52;
+    const r = 6 + rng() * 28;
     const shade = rng() > 0.5 ? 1 : -1;
     const alpha = 0.04 + rng() * 0.08;
     cCtx.fillStyle =
@@ -90,9 +90,9 @@ function buildNaquadahTextures(): { map: THREE.CanvasTexture; bump: THREE.Canvas
   // Subtle carved architectural panel seams & micro-greeble lines
   cCtx.strokeStyle = 'rgba(18, 22, 28, 0.35)';
   bCtx.strokeStyle = 'rgba(42, 42, 42, 0.65)';
-  cCtx.lineWidth = 2;
-  bCtx.lineWidth = 2.5;
-  for (let g = 64; g < size; g += 64) {
+  cCtx.lineWidth = 1.5;
+  bCtx.lineWidth = 2;
+  for (let g = 32; g < size; g += 32) {
     cCtx.beginPath();
     cCtx.moveTo(0, g);
     cCtx.lineTo(size, g);
@@ -104,10 +104,10 @@ function buildNaquadahTextures(): { map: THREE.CanvasTexture; bump: THREE.Canvas
   }
 
   // Fine cast-metal pitting & dry-brushed edge flecks
-  for (let i = 0; i < 2400; i++) {
+  for (let i = 0; i < 800; i++) {
     const x = rng() * size;
     const y = rng() * size;
-    const w = 1 + rng() * 2.5;
+    const w = 1 + rng() * 2;
     const light = rng() > 0.45;
     cCtx.fillStyle = light ? 'rgba(150,162,176,0.12)' : 'rgba(12,15,20,0.16)';
     cCtx.fillRect(x, y, w, w);
@@ -130,7 +130,7 @@ function buildNaquadahTextures(): { map: THREE.CanvasTexture; bump: THREE.Canvas
 }
 
 function buildStoneTextures(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
-  const size = 512;
+  const size = 256;
   const rng = mulberry32(4041337);
 
   const cCanvas = document.createElement('canvas');
@@ -159,23 +159,23 @@ function buildStoneTextures(): { map: THREE.CanvasTexture; bump: THREE.CanvasTex
       const x = c * colW;
       const v = 58 + Math.floor(rng() * 26);
       cCtx.fillStyle = `rgb(${v}, ${v + 4}, ${v + 9})`;
-      cCtx.fillRect(x + 2, y + 2, colW - 4, rowH - 4);
+      cCtx.fillRect(x + 1, y + 1, colW - 2, rowH - 2);
 
       cCtx.strokeStyle = 'rgba(16, 20, 26, 0.65)';
-      cCtx.lineWidth = 4;
+      cCtx.lineWidth = 2.5;
       cCtx.strokeRect(x + 1, y + 1, colW - 2, rowH - 2);
 
       bCtx.strokeStyle = 'rgba(20, 20, 20, 0.85)';
-      bCtx.lineWidth = 5;
+      bCtx.lineWidth = 3;
       bCtx.strokeRect(x + 1, y + 1, colW - 2, rowH - 2);
     }
   }
 
   // Stone grain & frost dusting
-  for (let i = 0; i < 2800; i++) {
+  for (let i = 0; i < 900; i++) {
     const x = rng() * size;
     const y = rng() * size;
-    const s = 1 + rng() * 3.5;
+    const s = 1 + rng() * 2.5;
     const frosty = rng() > 0.86;
     cCtx.fillStyle = frosty
       ? 'rgba(215, 230, 248, 0.24)'
@@ -212,7 +212,7 @@ function buildSnowBumpTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#808080';
   ctx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 360; i++) {
+  for (let i = 0; i < 140; i++) {
     const x = rng() * size;
     const y = rng() * size;
     const r = 6 + rng() * 28;
@@ -225,7 +225,7 @@ function buildSnowBumpTexture(): THREE.CanvasTexture {
   }
 
   // Tiny snow crystal sparkles
-  for (let i = 0; i < 1200; i++) {
+  for (let i = 0; i < 500; i++) {
     const v = rng() > 0.5 ? 235 : 55;
     ctx.fillStyle = `rgba(${v},${v},${v},0.35)`;
     ctx.fillRect(rng() * size, rng() * size, 1.5, 1.5);
@@ -257,59 +257,69 @@ function buildRadialSprite(size: number, innerColor: string, outerColor: string)
 }
 
 /**
- * Creates a crisp sculpted relief texture (albedo + bump) for a single Stargate inner-ring glyph tile.
+ * Packs all 39 Stargate inner-ring glyph tiles into ONE shared texture atlas (8x5 grid),
+ * eliminating 76 GPU texture uploads & 38 material swaps during initial startup!
  */
-export function createRingGlyphTileTexture(glyphId: number): {
+export const RING_ATLAS_COLS = 8;
+export const RING_ATLAS_ROWS = 5;
+
+export function createRingGlyphAtlasTextures(): {
   map: THREE.CanvasTexture;
   bump: THREE.CanvasTexture;
 } {
-  const size = 128;
+  const cell = 96;
+  const w = cell * RING_ATLAS_COLS;
+  const h = cell * RING_ATLAS_ROWS;
 
   const cCanvas = document.createElement('canvas');
-  cCanvas.width = size;
-  cCanvas.height = size;
+  cCanvas.width = w;
+  cCanvas.height = h;
   const cCtx = cCanvas.getContext('2d')!;
 
   const bCanvas = document.createElement('canvas');
-  bCanvas.width = size;
-  bCanvas.height = size;
+  bCanvas.width = w;
+  bCanvas.height = h;
   const bCtx = bCanvas.getContext('2d')!;
 
-  // Dark weathered Naquadah tile background
-  const bg = cCtx.createLinearGradient(0, 0, 0, size);
-  bg.addColorStop(0, '#2e343e');
-  bg.addColorStop(0.5, '#3b424d');
-  bg.addColorStop(1, '#292f38');
-  cCtx.fillStyle = bg;
-  cCtx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 39; i++) {
+    const glyphId = i + 1;
+    const col = i % RING_ATLAS_COLS;
+    const row = Math.floor(i / RING_ATLAS_COLS);
+    const ox = col * cell;
+    const oy = row * cell;
 
-  // Recessed tile border frame
-  cCtx.strokeStyle = '#181c22';
-  cCtx.lineWidth = 6;
-  cCtx.strokeRect(3, 3, size - 6, size - 6);
+    const bg = cCtx.createLinearGradient(ox, oy, ox, oy + cell);
+    bg.addColorStop(0, '#2e343e');
+    bg.addColorStop(0.5, '#3b424d');
+    bg.addColorStop(1, '#292f38');
+    cCtx.fillStyle = bg;
+    cCtx.fillRect(ox, oy, cell, cell);
 
-  // Subtle drop shadow + metallic pewter dry-brushed raised relief glyph
-  drawGlyph(cCtx, glyphId, size / 2 + 2, size / 2 + 2, size * 0.78, {
-    strokeStyle: 'rgba(12, 15, 20, 0.82)',
-    lineWidth: 6.5,
-  });
-  drawGlyph(cCtx, glyphId, size / 2, size / 2, size * 0.78, {
-    strokeStyle: '#8f9ba9',
-    fillStyle: '#9aa6b5',
-    lineWidth: 5.2,
-  });
+    cCtx.strokeStyle = '#181c22';
+    cCtx.lineWidth = 4.5;
+    cCtx.strokeRect(ox + 2.5, oy + 2.5, cell - 5, cell - 5);
 
-  // Bump map: recessed background + bright raised relief glyph
-  bCtx.fillStyle = '#484848';
-  bCtx.fillRect(0, 0, size, size);
-  bCtx.strokeStyle = '#1a1a1a';
-  bCtx.lineWidth = 7;
-  bCtx.strokeRect(3, 3, size - 6, size - 6);
-  drawGlyph(bCtx, glyphId, size / 2, size / 2, size * 0.78, {
-    strokeStyle: '#f0f0f0',
-    fillStyle: '#f0f0f0',
-    lineWidth: 6,
-  });
+    drawGlyph(cCtx, glyphId, ox + cell / 2 + 1.5, oy + cell / 2 + 1.5, cell * 0.78, {
+      strokeStyle: 'rgba(12, 15, 20, 0.82)',
+      lineWidth: 5.0,
+    });
+    drawGlyph(cCtx, glyphId, ox + cell / 2, oy + cell / 2, cell * 0.78, {
+      strokeStyle: '#8f9ba9',
+      fillStyle: '#9aa6b5',
+      lineWidth: 4.0,
+    });
+
+    bCtx.fillStyle = '#484848';
+    bCtx.fillRect(ox, oy, cell, cell);
+    bCtx.strokeStyle = '#1a1a1a';
+    bCtx.lineWidth = 5;
+    bCtx.strokeRect(ox + 2.5, oy + 2.5, cell - 5, cell - 5);
+    drawGlyph(bCtx, glyphId, ox + cell / 2, oy + cell / 2, cell * 0.78, {
+      strokeStyle: '#f0f0f0',
+      fillStyle: '#f0f0f0',
+      lineWidth: 4.5,
+    });
+  }
 
   const map = new THREE.CanvasTexture(cCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -323,46 +333,42 @@ export function createRingGlyphTileTexture(glyphId: number): {
 
 /**
  * Creates albedo & emissive-mask textures for a clickable DHD amber key.
- * When lit, the amber resin glows brightly while the inlaid dark glyph stays a crisp silhouette!
+ * Sized to crisp 64x64 (~2x screen pixel density) for 4x faster startup upload.
  */
 export function createDhdKeyTextures(glyphId: number): {
   map: THREE.CanvasTexture;
   emissiveMap: THREE.CanvasTexture;
 } {
-  const size = 128;
+  const size = 64;
 
-  // Base smoked translucent amber key with crisp dark inlaid glyph
   const cCanvas = document.createElement('canvas');
   cCanvas.width = size;
   cCanvas.height = size;
   const cCtx = cCanvas.getContext('2d')!;
 
-  const grad = cCtx.createRadialGradient(size * 0.5, size * 0.5, 6, size * 0.5, size * 0.5, size * 0.56);
+  const grad = cCtx.createRadialGradient(size * 0.5, size * 0.5, 3, size * 0.5, size * 0.5, size * 0.56);
   grad.addColorStop(0, '#6e431c');
   grad.addColorStop(0.75, '#4c2c12');
   grad.addColorStop(1, '#311a09');
   cCtx.fillStyle = grad;
   cCtx.fillRect(0, 0, size, size);
 
-  // Subtle beveled border
   cCtx.strokeStyle = 'rgba(255, 195, 120, 0.22)';
-  cCtx.lineWidth = 4;
-  cCtx.strokeRect(4, 4, size - 8, size - 8);
+  cCtx.lineWidth = 2;
+  cCtx.strokeRect(2, 2, size - 4, size - 4);
 
-  // Dark engraved glyph
   drawGlyph(cCtx, glyphId, size / 2, size / 2, size * 0.72, {
     strokeStyle: '#140b05',
     fillStyle: '#140b05',
-    lineWidth: 6.5,
+    lineWidth: 3.4,
   });
 
-  // Emissive map: glowing warm amber core, soft falloff toward edges, BLACK masked glyph silhouette
   const eCanvas = document.createElement('canvas');
   eCanvas.width = size;
   eCanvas.height = size;
   const eCtx = eCanvas.getContext('2d')!;
 
-  const eGrad = eCtx.createRadialGradient(size * 0.5, size * 0.5, 6, size * 0.5, size * 0.5, size * 0.58);
+  const eGrad = eCtx.createRadialGradient(size * 0.5, size * 0.5, 3, size * 0.5, size * 0.5, size * 0.58);
   eGrad.addColorStop(0, '#ffc456');
   eGrad.addColorStop(0.55, '#ff8d1a');
   eGrad.addColorStop(1, '#c74a00');
@@ -372,16 +378,13 @@ export function createDhdKeyTextures(glyphId: number): {
   drawGlyph(eCtx, glyphId, size / 2, size / 2, size * 0.72, {
     strokeStyle: '#080402',
     fillStyle: '#080402',
-    lineWidth: 7.2,
+    lineWidth: 3.8,
   });
 
   const map = new THREE.CanvasTexture(cCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
 
   const emissiveMap = new THREE.CanvasTexture(eCanvas);
-  emissiveMap.colorSpace = THREE.SRGBColorSpace;
-  emissiveMap.anisotropy = 4;
 
   return { map, emissiveMap };
 }

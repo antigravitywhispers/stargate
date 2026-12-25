@@ -86,6 +86,14 @@
     "iris_open": {
       "file": "iris_open.mp3",
       "source": "ElevenLabs SFX v2 (YouTube iCcoE5B4aZM@113s metallic latch release + retracting blades)"
+    },
+    "cat_meow": {
+      "file": "cat_meow.mp3",
+      "source": "ElevenLabs SFX v2 (holiday cat Easter egg curious meow)"
+    },
+    "santa_hohoho": {
+      "file": "santa_hohoho.mp3",
+      "source": "ElevenLabs SFX v2 (holiday Santa Easter egg jolly Ho Ho Ho)"
     }
   }
 }

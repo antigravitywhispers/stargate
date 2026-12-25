@@ -71,6 +71,7 @@ function bootstrap(): void {
   renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.localClippingEnabled = true;
 
   // --- 2. SCENE, PROCEDURAL PMREM ENVIRONMENT, CAMERA & TEXTURES ---
   const scene = new THREE.Scene();
@@ -160,9 +161,9 @@ function bootstrap(): void {
   };
   syncHeroPropsForEnvironment(activeEnv);
 
-  // --- 5. ACE-STEP 1.5 SAMPLE-BACKED WEB AUDIO ENGINE ---
+  // --- 5. SAMPLE-BACKED WEB AUDIO ENGINE (deferred 120ms so initial 3D paint isn't bandwidth-contested) ---
   const audio = new StargateAudioEngine();
-  audio.preload();
+  window.setTimeout(() => audio.preload(), 120);
 
   // --- 6. HUD ELEMENTS ---
   const statusBadge = document.getElementById('gate-status-badge')!;
@@ -293,6 +294,8 @@ function bootstrap(): void {
     },
     triggerIncomingWormhole: (label) => dialController.triggerIncomingConnection(label),
     closeWormhole: () => dialController.abortOrClose(),
+    playCatMeow: () => audio.playCatMeow(),
+    playSantaHoHoHo: () => audio.playSantaHoHoHo(),
     sampleGroundHeight: (x, z) => activeEnv.sampleGroundHeight(x, z),
   });
   scene.add(easterEggs.group);
@@ -604,7 +607,14 @@ function bootstrap(): void {
   };
 
   const animate = (now: number): void => {
-    requestAnimationFrame(animate);
+    // Render first frame immediately for snappy time-to-first-paint, then pre-warm hidden VFX shaders
+  // right away so the very first wormhole activation has ZERO GLSL compilation hitch!
+  renderer.render(scene, camera);
+  window.setTimeout(() => {
+    vfx.prewarm(renderer, scene, camera);
+  }, 60);
+
+  requestAnimationFrame(animate);
     const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
     const dt = rawDt * speedMultiplier;
@@ -639,6 +649,13 @@ function bootstrap(): void {
 
     renderer.render(scene, camera);
   };
+
+  // Render first frame immediately for snappy time-to-first-paint, then pre-warm hidden VFX shaders
+  // right away so the very first wormhole activation has ZERO GLSL compilation hitch!
+  renderer.render(scene, camera);
+  window.setTimeout(() => {
+    vfx.prewarm(renderer, scene, camera);
+  }, 60);
 
   requestAnimationFrame(animate);
 }

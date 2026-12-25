@@ -124,7 +124,7 @@ export class AbydosDesertEnvironment implements SceneEnvironment {
     const sun = new THREE.DirectionalLight(0xffcf8a, 2.55);
     sun.position.set(24, 17, 16);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.near = 2;
     sun.shadow.camera.far = 95;
     const d = 22;

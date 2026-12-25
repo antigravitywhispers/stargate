@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { MILKY_WAY_GLYPHS } from '../data/glyphs';
 import {
-  createRingGlyphTileTexture,
+  createRingGlyphAtlasTextures,
+  RING_ATLAS_COLS,
+  RING_ATLAS_ROWS,
   type ProceduralTextureSet,
 } from './textures';
 
@@ -240,39 +242,51 @@ export class StargateModel {
     backingBack.position.z = -(zFront - 0.015);
     this.innerGlyphRing.add(backingFront, backingBack);
 
-    // 39 Sculpted glyph tiles (both front and rear faces) + radial divider ribs
+    // 39 Sculpted glyph tiles sharing ONE single GPU texture atlas & material (cuts 76 texture uploads!)
     const tileArcWidth = 2 * rTrackMid * Math.tan(stepRad * 0.455);
-    const tileGeo = new THREE.PlaneGeometry(tileArcWidth, trackWidth * 0.90);
     const dividerGeo = new THREE.BoxGeometry(0.026, trackWidth * 0.96, 0.048);
+
+    const atlas = createRingGlyphAtlasTextures();
+    const sharedTileMat = new THREE.MeshStandardMaterial({
+      map: atlas.map,
+      bumpMap: atlas.bump,
+      bumpScale: 0.026,
+      metalness: 0.58,
+      roughness: 0.44,
+    });
 
     const divInst = new THREE.InstancedMesh(dividerGeo, trimMat, glyphCount * 2);
     const dummy = new THREE.Object3D();
     let di = 0;
 
     for (let i = 0; i < glyphCount; i++) {
-      const glyph = MILKY_WAY_GLYPHS[i];
       // Glyph 1 (Earth, index 0) sits at angle 0 (12 o'clock) when innerRingAngleRad == 0.
-      // Going clockwise around the ring: angle = i * stepRad
       const theta = i * stepRad;
-      const { map, bump } = createRingGlyphTileTexture(glyph.id);
+      const col = i % RING_ATLAS_COLS;
+      const row = Math.floor(i / RING_ATLAS_COLS);
+      const u0 = col / RING_ATLAS_COLS;
+      const u1 = (col + 1) / RING_ATLAS_COLS;
+      // Canvas Y=0 is top; WebGL flipY=true maps V=1 to top
+      const v1 = 1 - row / RING_ATLAS_ROWS;
+      const v0 = 1 - (row + 1) / RING_ATLAS_ROWS;
 
-      const tileMat = new THREE.MeshStandardMaterial({
-        map,
-        bumpMap: bump,
-        bumpScale: 0.026,
-        metalness: 0.58,
-        roughness: 0.44,
-      });
+      const tileGeo = new THREE.PlaneGeometry(tileArcWidth, trackWidth * 0.90);
+      const uv = tileGeo.attributes.uv;
+      uv.setXY(0, u0, v1);
+      uv.setXY(1, u1, v1);
+      uv.setXY(2, u0, v0);
+      uv.setXY(3, u1, v0);
+      uv.needsUpdate = true;
 
       // Front tile (slightly canted inward by 10°)
-      const frontTile = new THREE.Mesh(tileGeo, tileMat);
+      const frontTile = new THREE.Mesh(tileGeo, sharedTileMat);
       frontTile.position.set(Math.sin(theta) * rTrackMid, Math.cos(theta) * rTrackMid, zFront);
       frontTile.rotation.set(0, 0, -theta);
       frontTile.rotateX(0.12);
       this.innerGlyphRing.add(frontTile);
 
       // Rear tile
-      const backTile = new THREE.Mesh(tileGeo, tileMat);
+      const backTile = new THREE.Mesh(tileGeo, sharedTileMat);
       backTile.position.set(Math.sin(theta) * rTrackMid, Math.cos(theta) * rTrackMid, -zFront);
       backTile.rotation.set(0, Math.PI, theta);
       backTile.rotateX(0.12);

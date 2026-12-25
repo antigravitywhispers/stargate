@@ -122,7 +122,7 @@ export class SnowyForestEnvironment implements SceneEnvironment {
     const moon = new THREE.DirectionalLight(0xd9ecff, 2.15);
     moon.position.set(-14, 22, 18);
     moon.castShadow = true;
-    moon.shadow.mapSize.set(2048, 2048);
+    moon.shadow.mapSize.set(1024, 1024);
     moon.shadow.camera.near = 2;
     moon.shadow.camera.far = 75;
     const d = 18;
