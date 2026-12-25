@@ -18,11 +18,39 @@ A reviewable index of the verified reference videos, stills, animated sequences,
 - **SG-1 Event Horizon 23-frame GIF & 6-frame sheet:** [event_horizon.gif](references/kawoosh/event_horizon.gif) · [event_horizon.sheet.png](references/kawoosh/event_horizon.sheet.png)
 - **Dial Home Device (DHD) 38-key top-down layout diagram:** [dhd_diagram.png](references/dhd_diagram.png)
 
-## 3. Reference Sound Clips (Downloaded from `RafaelDeJongh/cap_resources`)
-Used as acoustic references for regenerating standalone sound effects locally via ACE-Step 1.5 (`public/audio/*.mp3`):
-- **DHD Keys & Dome:** [dhd_press_1.mp3](references/audio/dhd_press_1.mp3), [dhd_press_2.mp3](references/audio/dhd_press_2.mp3), [dhd_press_3.mp3](references/audio/dhd_press_3.mp3), [dhd_dome_lock.mp3](references/audio/dhd_dome_lock.mp3)
-- **Ring Spin & Chevrons:** [gate_spin_roll.wav](references/audio/gate_spin_roll.wav), [chevron_encode.mp3](references/audio/chevron_encode.mp3), [chevron_lock.mp3](references/audio/chevron_lock.mp3)
-- **Kawoosh, Event Horizon & Shutdown/Fail:** [kawoosh_open.mp3](references/audio/kawoosh_open.mp3), [event_horizon_loop.wav](references/audio/event_horizon_loop.wav), [gate_close.mp3](references/audio/gate_close.mp3), [dial_fail.mp3](references/audio/dial_fail.mp3)
+## 3. Reference Sound Clips by Stargate Operation
+
+Two independent isolated reference archives downloaded locally under `research/references/audio/`:
+- **Source A — Carter's Addon Pack (`RafaelDeJongh/cap_resources`):** https://github.com/RafaelDeJongh/cap_resources
+- **Source B — *Stargate Worlds* Isolated Game Audio (Internet Archive):** https://archive.org/details/stargate-worlds-sound-effects
+
+### Dial Home Device (DHD) Button Presses & Center Dome
+- **CAP SG-1 DHD Keys (1–7):** [dhd_press_1.mp3](references/audio/dhd/dhd_press_1.mp3), [dhd_press_2.mp3](references/audio/dhd/dhd_press_2.mp3), [dhd_press_3.mp3](references/audio/dhd/dhd_press_3.mp3), [dhd_press_4.mp3](references/audio/dhd/dhd_press_4.mp3), [dhd_press_5.mp3](references/audio/dhd/dhd_press_5.mp3), [dhd_press_6.mp3](references/audio/dhd/dhd_press_6.mp3), [dhd_press_7.mp3](references/audio/dhd/dhd_press_7.mp3)
+- **CAP DHD Dome & DHD Chevrons:** [dhd_dome_lock.mp3](references/audio/dhd/dhd_dome_lock.mp3), [dhd_chevron.mp3](references/audio/dhd/dhd_chevron.mp3), [dhd_chevron_lock.mp3](references/audio/dhd/dhd_chevron_lock.mp3)
+- **Stargate Worlds DHD Keys & Center Dome:** [m_prp_gen_dhd_press1.mp3](references/audio/stargate_worlds/m_prp_gen_dhd_press1.mp3), [m_prp_gen_dhd_press2.mp3](references/audio/stargate_worlds/m_prp_gen_dhd_press2.mp3), [m_prp_gen_dhd_press3.mp3](references/audio/stargate_worlds/m_prp_gen_dhd_press3.mp3), [m_prp_gen_dhd_pressC.mp3](references/audio/stargate_worlds/m_prp_gen_dhd_pressC.mp3)
+
+### Stargate Inner Ring Spin / Roll
+- **CAP Ring Roll:** [sg1_roll.wav](references/audio/spin/sg1_roll.wav), [gate_roll.mp3](references/audio/spin/gate_roll.mp3), [gate_roll_long.wav](references/audio/spin/gate_roll_long.wav)
+- **Stargate Worlds Spin Up / Hold Loop / Spin Down:** [m_prp_gen_gate_spinUp.mp3](references/audio/stargate_worlds/m_prp_gen_gate_spinUp.mp3), [ml_prp_gen_gate_spinHold.mp3](references/audio/stargate_worlds/ml_prp_gen_gate_spinHold.mp3), [m_prp_gen_gate_spinDown.mp3](references/audio/stargate_worlds/m_prp_gen_gate_spinDown.mp3)
+
+### Chevron Encoding & 7th Chevron Lock
+- **CAP SG-1 Chevrons & Locks:** [sg1_chevron.mp3](references/audio/chevron/sg1_chevron.mp3), [sg1_chevron_2.mp3](references/audio/chevron/sg1_chevron_2.mp3), [sg1_lock_1.mp3](references/audio/chevron/sg1_lock_1.mp3), [sg1_lock_2.mp3](references/audio/chevron/sg1_lock_2.mp3), [sg1_lock_3.mp3](references/audio/chevron/sg1_lock_3.mp3), [classic_chevron.mp3](references/audio/chevron/classic_chevron.mp3), [classic_chevron_lock.mp3](references/audio/chevron/classic_chevron_lock.mp3), [chev_usual_1.wav](references/audio/chevron/chev_usual_1.wav), [chev_usual_7.wav](references/audio/chevron/chev_usual_7.wav)
+- **Stargate Worlds Chevron Open / Shut:** [m_prp_gen_chev_open1.mp3](references/audio/stargate_worlds/m_prp_gen_chev_open1.mp3), [m_prp_gen_chev_shut1.mp3](references/audio/stargate_worlds/m_prp_gen_chev_shut1.mp3)
+
+### Kawoosh (Unstable Vortex / Gate Activation)
+- **CAP SG-1 / Classic / Movie Kawoosh:** [sg1_open.mp3](references/audio/kawoosh/sg1_open.mp3), [classic_gate_open.mp3](references/audio/kawoosh/classic_gate_open.mp3), [movie_open.mp3](references/audio/kawoosh/movie_open.mp3)
+- **Stargate Worlds Kawoosh:** [s_prp_gen_gate_open.mp3](references/audio/stargate_worlds/s_prp_gen_gate_open.mp3)
+
+### Active Event Horizon ("Puddle") Hum & Transit
+- **CAP Wormhole Loop & Travel:** [wormhole_loop.wav](references/audio/horizon/wormhole_loop.wav), [gate_travel.mp3](references/audio/horizon/gate_travel.mp3)
+- **Stargate Worlds Puddle Loop:** [ml_prp_gen_gate_puddle.mp3](references/audio/stargate_worlds/ml_prp_gen_gate_puddle.mp3)
+
+### Gate Shutdown & Dial Abort / Fail
+- **CAP Gate Close & Fail:** [gate_close.mp3](references/audio/close_fail/gate_close.mp3), [classic_close.mp3](references/audio/close_fail/classic_close.mp3), [movie_close.mp3](references/audio/close_fail/movie_close.mp3), [sg1_fail.mp3](references/audio/close_fail/sg1_fail.mp3), [dial_fail_sg1.mp3](references/audio/close_fail/dial_fail_sg1.mp3)
+- **Stargate Worlds Close & Fail:** [s_prp_gen_gate_close.mp3](references/audio/stargate_worlds/s_prp_gen_gate_close.mp3), [m_prp_gen_gate_fail.mp3](references/audio/stargate_worlds/m_prp_gen_gate_fail.mp3)
+
+### Creative Commons Zero (CC0) Physical Foley Sources (Freesound)
+- Source URLs cataloged in [cc0_sources.json](references/cc0_foley/cc0_sources.json) (heavy stone grinding, pneumatic air hiss, steel vault door slam, underwater explosion, rushing waterfall).
 
 ## 4. Technical Breakdown Notes
 - [stargate-geometry.md](stargate-geometry.md)
