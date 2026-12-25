@@ -100,6 +100,7 @@ export class DialController {
 
   // Lock / Kawoosh / Shutdown / Abort timers
   private phaseElapsed = 0;
+  private lockingChevronNum = 0;
   private lockSoundFired = false;
   private latchFired = false;
   private humStarted = false;
@@ -360,11 +361,13 @@ export class DialController {
           this.hooks.stopRingSpin();
           this.phase = 'CHEVRON_LOCKING';
           this.phaseElapsed = 0;
+          this.lockingChevronNum = this.lockedCount + 1;
           this.lockSoundFired = false;
           this.latchFired = false;
-          const chevronIdx = this.lockedCount + 1;
           this.statusMessage =
-            chevronIdx === 7 ? 'Chevron 7… LOCKING!' : `Chevron ${chevronIdx} encoding…`;
+            this.lockingChevronNum === 7
+              ? 'Chevron 7… LOCKING!'
+              : `Chevron ${this.lockingChevronNum} encoding…`;
           this.emitState();
         }
         break;
@@ -373,7 +376,7 @@ export class DialController {
       case 'CHEVRON_LOCKING': {
         this.phaseElapsed += dt;
         const t = this.phaseElapsed;
-        const chevronIdx = this.lockedCount + 1;
+        const chevronIdx = this.lockingChevronNum;
         const isSeventh = chevronIdx === 7;
 
         if (!this.lockSoundFired) {
