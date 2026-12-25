@@ -251,17 +251,17 @@ export class StargateVfx {
 
         float puddleHeight(vec2 uv, float t, float dirSign) {
           float r = length(uv);
-          // Smooth concentric water rings radiating from center (signature SG-1 look)
-          float ring1 = sin(r * 21.0 - t * 3.5 * dirSign) * 0.20 * (1.0 - r * 0.35);
-          float ring2 = sin(r * 35.0 - t * 5.0 * dirSign + 1.1) * 0.085 * (1.0 - r * 0.45);
-          // Gentle multi-scale organic liquid swells
+          // Subtle concentric ripples broken up cleanly by organic multi-directional water swells
+          // (matching event_horizon.sheet.png without hard bullseye rings)
+          float ring1 = sin(r * 17.0 - t * 3.1 * dirSign) * 0.11 * (1.0 - r * 0.45);
+          float ring2 = sin(r * 29.0 - t * 4.6 * dirSign + 1.3) * 0.055 * (1.0 - r * 0.55);
           vec2 warp = vec2(
-            fbm2(uv * 2.2 + vec2(t * 0.18, -t * 0.15)),
-            fbm2(uv * 2.2 + vec2(-t * 0.16, t * 0.21) + vec2(4.7, 2.3))
+            fbm2(uv * 2.5 + vec2(t * 0.22, -t * 0.17)),
+            fbm2(uv * 2.5 + vec2(-t * 0.19, t * 0.24) + vec2(4.7, 2.3))
           );
-          float swell = fbm2(uv * 4.2 + warp * 1.15 + vec2(t * 0.12, -t * 0.09));
-          float ripples = fbm2(uv * 9.5 - vec2(t * 0.32, t * 0.24));
-          return ring1 + ring2 + (swell - 0.5) * 0.65 + (ripples - 0.5) * 0.22;
+          float swell = fbm2(uv * 4.6 + warp * 1.45 + vec2(t * 0.14, -t * 0.11));
+          float chop = fbm2(uv * 11.0 + warp * 0.65 - vec2(t * 0.36, t * 0.28));
+          return ring1 + ring2 + (swell - 0.5) * 0.82 + (chop - 0.5) * 0.36;
         }
 
         void main() {
@@ -296,10 +296,10 @@ export class StargateVfx {
           vec3 L1 = normalize(vec3(0.25, 0.55, 0.80));
           vec3 L2 = normalize(vec3(-0.42, 0.32, 0.84));
           vec3 L3 = normalize(vec3(0.05, -0.22, 0.97));
-          float s1 = pow(max(dot(N, normalize(L1 + V)), 0.0), 65.0);
-          float s2 = pow(max(dot(N, normalize(L2 + V)), 0.0), 48.0);
-          float s3 = pow(max(dot(N, normalize(L3 + V)), 0.0), 115.0);
-          float glint = smoothstep(0.18, 0.72, s1 * 1.15 + s2 * 0.85 + s3 * 1.25);
+          float s1 = pow(max(dot(N, normalize(L1 + V)), 0.0), 55.0);
+          float s2 = pow(max(dot(N, normalize(L2 + V)), 0.0), 42.0);
+          float s3 = pow(max(dot(N, normalize(L3 + V)), 0.0), 95.0);
+          float glint = smoothstep(0.24, 0.82, s1 * 1.05 + s2 * 0.80 + s3 * 1.10);
 
           // Subtle subsurface caustic ribbons for watery depth
           vec2 pUv = vUvPos + V.xy * 0.055;
@@ -439,7 +439,7 @@ export class StargateVfx {
           uniform float uIsMist;
 
           varying vec3 vWorldPos;
-          varying vec3 vObjDir;
+          varying vec3 vSamplePos;
           varying float vLong;
           varying float vTurb;
           varying float vCrest;
@@ -447,44 +447,46 @@ export class StargateVfx {
           ${NOISE_GLSL}
 
           void main() {
-            vec2 dirXY = position.xy; // Unit circle (cos theta, sin theta) — 100% periodic!
+            vec2 dirXY = position.xy; // Unit circle (cos theta, sin theta)
             float v = position.z;     // 0.0 = anchored flush in puddle, 1.0 = leading tip
             vLong = v;
-            vObjDir = vec3(dirXY, v);
 
-            // Screen-accurate SG-1 Kawoosh silhouette (matching unstable_vortex.jpg & unstable_vortex1.gif):
-            // 1) Concave liquid trumpet base anchored cleanly in the sealed puddle (r = 0.92 -> 0.56)
-            // 2) Heavy cylindrical-to-gently-flaring water column (r = 0.56 -> 0.67, NEVER wider than gate!)
-            // 3) Smooth rounded foaming bulbous nose at v = 0.78..1.0
-            // 4) During suction retraction, front narrows sharply into a tapering vacuum funnel!
-            float baseFlare = mix(0.92, 0.54, smoothstep(0.0, 0.20, v));
-            float shaftSwell = 0.54 + 0.14 * sin(clamp((v - 0.14) / 0.76, 0.0, 1.0) * 3.14159);
-            float profile = mix(baseFlare, shaftSwell, smoothstep(0.10, 0.30, v));
+            // Screen-accurate SG-1 Kawoosh silhouette (matching unstable_vortex.jpg):
+            // 1) Concave liquid base flaring smoothly out of the sealed puddle (r = 0.88 -> 0.64)
+            // 2) Thick, powerful, ragged pressurized water column (r = 0.64 -> 0.58, NO narrow pinched ball!)
+            // 3) Turbulent foaming rounded front blast head at v = 0.78..1.0
+            // 4) Tapering suction funnel during vacuum pullback
+            float baseFlare = mix(0.88, 0.64, smoothstep(0.0, 0.16, v));
+            float columnTaper = mix(0.64, 0.56, smoothstep(0.14, 0.82, v));
+            float profile = mix(baseFlare, columnTaper, smoothstep(0.08, 0.24, v));
+            float capClose = sqrt(max(0.0, 1.0 - pow(clamp((v - 0.74) / 0.26, 0.0, 1.0), 2.0)));
+            float suctionPinch = mix(1.0, 1.0 - 0.66 * smoothstep(0.12, 0.92, v), uRetractTaper);
 
-            // Smooth rounded front cap closure at v -> 1.0
-            float capClose = sqrt(max(0.0, 1.0 - pow(clamp((v - 0.76) / 0.24, 0.0, 1.0), 2.0)));
+            float rNorm = profile * capClose * suctionPinch * uLayerScale;
+            float rBase = uApertureR * rNorm;
 
-            // Narrowing funnel pinch during rapid suction pullback
-            float suctionPinch = mix(1.0, 1.0 - 0.62 * smoothstep(0.15, 0.92, v), uRetractTaper);
+            // TRUE 3D cartesian position for noise: dirXY * rNorm collapses smoothly to (0,0) at the tip,
+            // eliminating BOTH the azimuthal UV seam AND the front apex pole-pinch artifact!
+            vec3 sampleBase = vec3(dirXY * rNorm * 2.8, v * 4.4);
+            vSamplePos = sampleBase;
 
-            float r = uApertureR * profile * capClose * suctionPinch * uLayerScale;
-
-            // Seamless 3D periodic turbulence in (dirXY.x, dirXY.y, zFlow) — ZERO UV SEAM!
-            vec3 nCoord1 = vec3(dirXY * 2.6, v * 4.2 - uFlowPhase);
-            vec3 nCoord2 = vec3(dirXY * 5.4, v * 8.6 - uFlowPhase * 1.48);
-            float n1 = fbm3(nCoord1);
-            float n2 = fbm3(nCoord2 + vec3(7.1, 11.3, 3.9));
-            float turb = n1 * 0.62 + n2 * 0.38;
+            // Multi-scale chunky churning water billows (violent high-pressure liquid splash relief)
+            float n1 = fbm3(sampleBase + vec3(0.0, 0.0, -uFlowPhase));
+            float n2 = fbm3(sampleBase * 2.15 + vec3(7.1, 11.3, -uFlowPhase * 1.55));
+            float n3 = fbm3(sampleBase * 4.2 + vec3(-4.3, 5.9, -uFlowPhase * 2.1));
+            float turb = n1 * 0.50 + n2 * 0.34 + n3 * 0.16;
             vTurb = turb;
-            vCrest = smoothstep(0.46, 0.78, turb);
+            vCrest = smoothstep(0.45, 0.76, turb);
 
-            // Billowing churning water folds (strongest along shaft & nose, anchored cleanly at v = 0)
-            float env = smoothstep(0.0, 0.14, v) * (1.0 - smoothstep(0.93, 1.0, v) * 0.55);
-            float dispAmp = (0.44 + uIsMist * 0.22) * env * clamp(uExtend, 0.15, 1.0);
-            r = max(0.02, r + (turb - 0.48) * dispAmp);
+            // Heavy jagged churning billows along shaft & front blast head
+            float env = smoothstep(0.0, 0.12, v);
+            float dispAmp = (0.76 + uIsMist * 0.32) * env * clamp(uExtend, 0.15, 1.0);
+            float radialDisplace = (turb - 0.44) * dispAmp * (0.45 + 0.55 * capClose);
+            float r = max(0.015, rBase + radialDisplace);
 
-            float maxLen = 4.95 * uExtend;
-            float z = pow(v, 0.92) * maxLen + (turb - 0.5) * 0.34 * env * uExtend;
+            float maxLen = 5.15 * uExtend;
+            float axialBillow = (turb - 0.46) * 0.62 * env * uExtend;
+            float z = pow(v, 0.90) * maxLen + axialBillow;
 
             vec3 p = vec3(dirXY * r, z);
             vec4 wp = modelMatrix * vec4(p, 1.0);
@@ -499,7 +501,7 @@ export class StargateVfx {
           uniform float uIsMist;
 
           varying vec3 vWorldPos;
-          varying vec3 vObjDir;
+          varying vec3 vSamplePos;
           varying float vLong;
           varying float vTurb;
           varying float vCrest;
@@ -507,51 +509,49 @@ export class StargateVfx {
           ${NOISE_GLSL}
 
           void main() {
-            // Compute crisp churning water surface normals from real displaced world derivatives!
+            // Crisp churning water facet normals from displaced world-space derivatives
             vec3 dPdx = dFdx(vWorldPos);
             vec3 dPdy = dFdy(vWorldPos);
             vec3 N = normalize(cross(dPdx, dPdy));
             if (!gl_FrontFacing) N = -N;
             vec3 V = normalize(cameraPosition - vWorldPos);
 
-            // High-frequency foaming water micro-detail in 3D periodic space (zero seam!)
-            vec3 fCoord = vec3(vObjDir.xy * 7.5, vLong * 12.0 - uFlowPhase * 1.85);
-            float micro = fbm3(fCoord);
-            float foam = smoothstep(0.44, 0.76, vTurb * 0.58 + micro * 0.52);
-            float fineSpray = smoothstep(0.56, 0.84, micro * 0.75 + vCrest * 0.45);
+            // High-frequency foaming water turbulence in seamless 3D cartesian coordinates (ZERO pole pinch!)
+            float micro = fbm3(vSamplePos * 3.1 + vec3(2.4, -3.1, -uFlowPhase * 2.0));
+            float froth = fbm3(vSamplePos * 6.2 + vec3(-5.2, 4.7, -uFlowPhase * 2.6));
+            float foam = smoothstep(0.42, 0.74, vTurb * 0.50 + micro * 0.36 + froth * 0.24);
+            float fineSpray = smoothstep(0.54, 0.80, micro * 0.55 + froth * 0.45 + vCrest * 0.25);
 
-            // Directional winter moonlight + internal Stargate aperture backlight
-            vec3 Lmoon = normalize(vec3(-0.42, 0.72, 0.55));
-            vec3 Lfront = normalize(vec3(0.30, 0.35, 0.88));
-            float diff = max(dot(N, Lmoon), 0.0) * 0.65 + max(dot(N, Lfront), 0.0) * 0.45;
-            float spec = pow(max(dot(N, normalize(Lmoon + V)), 0.0), 42.0) * 0.9
-                       + pow(max(dot(N, normalize(Lfront + V)), 0.0), 64.0) * 0.75;
-            float fresnel = pow(1.0 - abs(dot(N, V)), 2.2);
+            // Directional winter moonlight + internal glow
+            vec3 Lmoon = normalize(vec3(-0.35, 0.78, 0.52));
+            vec3 Lfront = normalize(vec3(0.28, 0.32, 0.90));
+            float diff = max(dot(N, Lmoon), 0.0) * 0.70 + max(dot(N, Lfront), 0.0) * 0.45;
+            float spec = pow(max(dot(N, normalize(Lmoon + V)), 0.0), 36.0) * 0.85
+                       + pow(max(dot(N, normalize(Lfront + V)), 0.0), 58.0) * 0.75;
+            float fresnel = pow(1.0 - abs(dot(N, V)), 2.0);
 
-            // Authentic dense pressurized liquid water palette (matching unstable_vortex.jpg):
-            // Deep steel-blue hollows -> stormy cerulean water -> bright icy-cyan foam -> crisp white crests
-            vec3 deepHollow = vec3(0.06, 0.17, 0.36);
-            vec3 waterMid = vec3(0.18, 0.44, 0.72);
-            vec3 brightAqua = vec3(0.46, 0.78, 0.96);
-            vec3 crispFoam = vec3(0.92, 0.98, 1.0);
+            // Screen-accurate dense pressurized churning water palette (matching unstable_vortex.jpg):
+            vec3 deepHollow = vec3(0.07, 0.16, 0.32);
+            vec3 waterMid = vec3(0.20, 0.44, 0.70);
+            vec3 brightAqua = vec3(0.52, 0.80, 0.95);
+            vec3 crispFoam = vec3(0.93, 0.98, 1.0);
 
-            // Subtle internal glow near the base aperture and churning front nose
-            float noseEnergy = smoothstep(0.58, 0.98, vLong) * 0.32;
-            float baseBlend = (1.0 - smoothstep(0.0, 0.18, vLong)) * 0.25;
+            float noseEnergy = smoothstep(0.55, 0.98, vLong) * 0.28;
+            float baseBlend = (1.0 - smoothstep(0.0, 0.16, vLong)) * 0.22;
 
-            vec3 col = mix(deepHollow, waterMid, clamp(0.28 + diff * 0.75 + baseBlend, 0.0, 1.0));
-            col = mix(col, brightAqua, clamp(foam * 0.72 + fresnel * 0.35 + noseEnergy, 0.0, 1.0));
-            col = mix(col, crispFoam, clamp(fineSpray * 0.58 + spec * 0.65 + fresnel * foam * 0.42, 0.0, 1.0));
+            vec3 col = mix(deepHollow, waterMid, clamp(0.26 + diff * 0.78 + baseBlend, 0.0, 1.0));
+            col = mix(col, brightAqua, clamp(foam * 0.76 + fresnel * 0.34 + noseEnergy, 0.0, 1.0));
+            col = mix(col, crispFoam, clamp(fineSpray * 0.62 + spec * 0.62 + fresnel * foam * 0.45, 0.0, 1.0));
 
             if (uIsMist > 0.5) {
-              // Subtle misty frothy edge spray jacket (controlled alpha so it never washes out the blue water)
-              float mistMask = smoothstep(0.45, 0.85, fineSpray * 0.75 + fresnel * 0.65);
-              float collarFade = smoothstep(0.02, 0.16, vLong);
-              float a = mistMask * collarFade * uMistAlpha * 0.38;
-              if (a < 0.01) discard;
-              gl_FragColor = vec4(mix(brightAqua, crispFoam, 0.65), a);
+              // Ragged frothy outer spray wisps around turbulent edges
+              float mistMask = smoothstep(0.46, 0.82, fineSpray * 0.72 + froth * 0.35 + fresnel * 0.55);
+              float collarFade = smoothstep(0.04, 0.18, vLong);
+              float a = mistMask * collarFade * uMistAlpha * 0.42;
+              if (a < 0.015) discard;
+              gl_FragColor = vec4(mix(brightAqua, crispFoam, 0.72), a);
             } else {
-              // OPAQUE sculpted churning liquid water core!
+              // 100% OPAQUE churning pressurized liquid water core
               gl_FragColor = vec4(col, 1.0);
             }
           }
