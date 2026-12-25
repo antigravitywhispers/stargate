@@ -43,6 +43,10 @@ export interface EasterEggHooks {
   playSantaHoHoHo: () => void;
   playGoauldJaffaKree: () => void;
   playRingTransporter: () => void;
+  playCodeReceived: () => void;
+  playIrisThud: () => void;
+  triggerIrisImpact: () => void;
+  setStatusMessage?: (msg: string) => void;
   getCameraPosition: () => THREE.Vector3;
   sampleGroundHeight: (x: number, z: number) => number;
 }
@@ -268,7 +272,7 @@ export class HolidayEasterEggManager {
   private nextTriggerSec = 52;
   private cycleIndex = 0;
 
-  private state: 'IDLE' | 'WAIT_FOR_HORIZON' | 'WALKING' = 'IDLE';
+  private state: 'IDLE' | 'WAIT_FOR_HORIZON' | 'IDC_OPENING_IRIS' | 'IRIS_IMPACT_HOLD' | 'WALKING' = 'IDLE';
   private activeKind: EasterEggVisitorKind | null = null;
   private activeRig: VisitorRig | null = null;
   private cachedRigs: Partial<Record<EasterEggVisitorKind, VisitorRig>> = {};
@@ -277,6 +281,7 @@ export class HolidayEasterEggManager {
   private greetingPlayed = false;
   private gateCloseTriggered = false;
   private ringSoundPlayed = false;
+  private impactPlayed = false;
   private walkDuration = 10.6;
   private exitSide = -1;
   // Clips visitor geometry strictly behind z = +0.02 so they step full-size OUT OF the Event Horizon plane!
@@ -437,10 +442,11 @@ export class HolidayEasterEggManager {
     this.greetingPlayed = false;
     this.gateCloseTriggered = false;
     this.ringSoundPlayed = false;
+    this.impactPlayed = false;
   }
 
   /**
-   * Launches an incoming wormhole Easter egg right away (cycles through all 4 variants if omitted).
+   * Launches an incoming wormhole Easter egg right away (cycles through all 3 variants if omitted).
    */
   public trigger(kind?: EasterEggVisitorKind): EasterEggVisitorKind {
     this.clearImmediate();
@@ -451,19 +457,17 @@ export class HolidayEasterEggManager {
     this.stateElapsed = 0;
     this.greetingPlayed = false;
     this.gateCloseTriggered = false;
+    this.impactPlayed = false;
     this.exitSide = chosen === 'cat' ? -1 : 1;
 
-    // Canonical SG-1 IDC courtesy: open the SGC Titanium Iris so our festive visitors don't splat!
-    if (this.hooks.isSgcBunker() && this.hooks.isIrisClosed()) {
-      this.hooks.openIrisForVisitor();
-    }
-
+    // Keep the Iris state intact during incoming dialing — once the wormhole connects,
+    // good Santa & the Cat transmit a valid IDC ("Code received!"), while Goa'uld Santa hits the closed Iris!
     const label =
       chosen === 'cat'
-        ? 'Incoming Wormhole (Holiday Cat!)'
+        ? 'Holiday Cat'
         : chosen === 'goauld-santa'
-          ? 'Incoming Wormhole (System Lord Claus!)'
-          : 'Incoming Wormhole (North Pole!)';
+          ? 'System Lord Claus'
+          : 'North Pole';
     this.hooks.triggerIncomingWormhole(label);
     return chosen;
   }
@@ -486,11 +490,57 @@ export class HolidayEasterEggManager {
     this.stateElapsed += dt;
 
     if (this.state === 'WAIT_FOR_HORIZON') {
-      // Wait for full 7-chevron incoming cascade (~11.0s) + kawoosh (~3.45s) to settle into active Event Horizon!
+      // Wait for full 7-chevron incoming cascade (~11.0s) + kawoosh (or immediate seal behind closed Iris!)
       if (this.hooks.isGateActive() || this.stateElapsed >= 20.0) {
+        const kind = this.activeKind ?? 'cat';
+        if (this.hooks.isIrisClosed()) {
+          if (kind === 'goauld-santa') {
+            // No valid IDC! Keep the Iris closed — Goa'uld Santa impacts the Titanium Iris with a heavy THUD!
+            this.state = 'IRIS_IMPACT_HOLD';
+            this.stateElapsed = 0;
+            this.impactPlayed = false;
+            this.hooks.setStatusMessage?.('No IDC signal received — holding Titanium Iris closed!');
+          } else {
+            // Valid IDC from Good Santa or Holiday Cat -> "Code received!" + open the Iris!
+            this.hooks.playCodeReceived();
+            this.hooks.openIrisForVisitor();
+            this.hooks.setStatusMessage?.('IDC verified ("Code received!") — opening Titanium Iris…');
+            this.state = 'IDC_OPENING_IRIS';
+            this.stateElapsed = 0;
+          }
+        } else {
+          this.spawnVisitor(kind);
+          this.state = 'WALKING';
+          this.stateElapsed = 0;
+        }
+      }
+      return;
+    }
+
+    if (this.state === 'IDC_OPENING_IRIS') {
+      // Wait for the 20 titanium blades to slide smoothly open (~1.95s) before Santa or Cat steps through
+      if (this.stateElapsed >= 1.95) {
         this.spawnVisitor(this.activeKind ?? 'cat');
         this.state = 'WALKING';
         this.stateElapsed = 0;
+      }
+      return;
+    }
+
+    if (this.state === 'IRIS_IMPACT_HOLD') {
+      // Brief pause after incoming wormhole connects behind closed Iris -> heavy metallic THUD!
+      if (!this.impactPlayed && this.stateElapsed >= 0.95) {
+        this.impactPlayed = true;
+        this.hooks.playIrisThud();
+        this.hooks.triggerIrisImpact();
+        this.hooks.setStatusMessage?.('THUD! Impact on the closed Iris — unauthorized traveler blocked.');
+      }
+      if (this.stateElapsed >= 3.1) {
+        if (this.hooks.isGateActive()) {
+          this.hooks.closeWormhole();
+        }
+        this.clearImmediate();
+        this.scheduleNextRandomDelay();
       }
       return;
     }

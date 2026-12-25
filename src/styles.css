@@ -23,6 +23,7 @@ body,
 #app {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background: #070d18;
   color: var(--text-main);
@@ -84,15 +85,19 @@ body,
 
 .hud-brand-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
+  min-width: 0;
 }
 
 .hud-title-group {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .hud-title-group h1 {
@@ -145,6 +150,9 @@ body,
   padding: 3px 8px;
   border-radius: 999px;
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   text-transform: uppercase;
 }
 
@@ -229,6 +237,8 @@ body,
   font-size: 0.74rem;
   line-height: 1.32;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 /* Top-Right Controls */

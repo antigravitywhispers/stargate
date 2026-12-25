@@ -85,6 +85,16 @@
       "durationSec": 3.60,
       "source": "MyInstants (iris_mi_stargate_iris_opens_starga — authentic SG-1 Iris open)"
     },
+    "code_received": {
+      "file": "code_received.mp3",
+      "durationSec": 0.97,
+      "source": "Neural TTS (neutral slightly upbeat SGC 'Code received!' IDC confirmation)"
+    },
+    "iris_thud": {
+      "file": "iris_thud.mp3",
+      "durationSec": 1.36,
+      "source": "ElevenLabs SFX v2 (heavy solid metallic impact thud against closed Titanium Iris)"
+    },
     "incoming_announce": {
       "file": "incoming_announce.mp3",
       "durationSec": 2.87,

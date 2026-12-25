@@ -49,8 +49,14 @@ export class CameraController {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.075;
     this.controls.rotateSpeed = 0.65;
-    this.controls.panSpeed = 0.75;
+    this.controls.panSpeed = 0.85;
     this.controls.zoomSpeed = 0.85;
+    this.controls.screenSpacePanning = false;
+    // Mobile touch controls: 1 finger rotates camera angle; 2 fingers pan/dolly camera position!
+    this.controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
     this.controls.minDistance = 0.85;
     this.controls.maxDistance = bounds.maxRadius;
     this.controls.maxPolarAngle = Math.PI * 0.495;

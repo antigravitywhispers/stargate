@@ -410,7 +410,7 @@ def main() -> int:
         # Verify all audio clips in manifest.json + SFX audition options are served cleanly with HTTP 200
         import urllib.request
         m_data = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{http_port}/audio/manifest.json").read())
-        assert len(m_data.get("clips", {})) >= 20, f"Expected >=20 audio clips, got {len(m_data.get('clips', {}))}"
+        assert len(m_data.get("clips", {})) >= 25, f"Expected >=25 audio clips, got {len(m_data.get('clips', {}))}"
         for cid, info in m_data["clips"].items():
             raw = urllib.request.urlopen(f"http://127.0.0.1:{http_port}/audio/{info['file']}").read()
             assert len(raw) > 2000, f"Audio clip {cid} too small ({len(raw)} bytes)"
@@ -542,11 +542,72 @@ def main() -> int:
         client.execute_js("window.__stargateApp.closeOrAbort();")
         client.execute_js("window.__stargateApp.setSpeedMultiplier(1.0);")
 
-        # Switch back to Snowy Forest to verify clean dispose + remount cycle and Iris hidden off-world
+        # Switch back to Snowy Forest and verify Iris is available in ALL scenes (never hidden off-world!)
         assert client.execute_js("return window.__stargateApp.setEnvironment('snowy-forest');") is True
         time.sleep(0.35)
-        assert client.execute_js("return document.getElementById('btn-iris').hidden === true;") is True
-        print("[PASS] Cleanly switched back to snowy-forest (Iris hidden off-world)")
+        assert client.execute_js("return document.getElementById('btn-iris').hidden === false;") is True
+        # Verify closed Iris suppresses kawoosh completely (goes straight to ACTIVE behind closed Iris!)
+        assert client.execute_js("return window.__stargateApp.setIrisClosed(true);") is True
+        client.execute_js("window.__stargateApp.setSpeedMultiplier(10.0);")
+        client.execute_js("window.__stargateApp.forceKawoosh();")
+        deadline = time.time() + 6.0
+        saw_kawoosh_with_iris = False
+        while time.time() < deadline:
+            ph = client.execute_js("return window.__stargateApp.getState().phase;")
+            if ph == "KAWOOSH":
+                saw_kawoosh_with_iris = True
+            if ph == "ACTIVE":
+                break
+            time.sleep(0.05)
+        assert not saw_kawoosh_with_iris, "Kawoosh should NOT play when the Titanium Iris is closed!"
+        client.execute_js("window.__stargateApp.closeOrAbort();")
+        deadline = time.time() + 5.0
+        while time.time() < deadline:
+            if client.execute_js("return window.__stargateApp.getState().phase;") == "IDLE":
+                break
+            time.sleep(0.05)
+
+        # Verify Goa'uld Santa does NOT open closed Iris (stays closed -> THUD impact, shuts down!)
+        client.execute_js("window.__stargateApp.setSpeedMultiplier(10.0);")
+        client.execute_js("window.__stargateApp.triggerEasterEgg('goauld-santa');")
+        deadline = time.time() + 8.0
+        while time.time() < deadline:
+            if client.execute_js("return window.__stargateApp.getState().phase;") == "ACTIVE":
+                break
+            time.sleep(0.06)
+        time.sleep(0.35)
+        assert client.execute_js("return window.__stargateApp.getIrisProgress();") > 0.9, (
+            "Iris should stay CLOSED for Goa'uld Santa!"
+        )
+        client.execute_js("window.__stargateApp.closeOrAbort();")
+        deadline = time.time() + 5.0
+        while time.time() < deadline:
+            if client.execute_js("return window.__stargateApp.getState().phase;") == "IDLE":
+                break
+            time.sleep(0.05)
+
+        # Verify Good Santa DOES automatically open closed Iris ("Code received!")
+        client.execute_js("window.__stargateApp.triggerEasterEgg('santa');")
+        deadline = time.time() + 8.0
+        while time.time() < deadline:
+            if client.execute_js("return window.__stargateApp.getState().phase;") == "ACTIVE":
+                break
+            time.sleep(0.06)
+        deadline = time.time() + 6.0
+        while time.time() < deadline:
+            if float(client.execute_js("return window.__stargateApp.getIrisProgress();")) < 0.15:
+                break
+            time.sleep(0.08)
+        assert float(client.execute_js("return window.__stargateApp.getIrisProgress();")) < 0.15, (
+            "Good Santa should automatically open the closed Iris after 'Code received!'!"
+        )
+        client.execute_js("window.__stargateApp.closeOrAbort(); window.__stargateApp.setSpeedMultiplier(1.0);")
+        deadline = time.time() + 5.0
+        while time.time() < deadline:
+            if client.execute_js("return window.__stargateApp.getState().phase;") == "IDLE":
+                break
+            time.sleep(0.05)
+        print("[PASS] Verified all-scenes Iris, kawoosh suppression when closed, Goa'uld THUD block, and Good Santa IDC auto-open!")
 
         # 10. Verify ALL 3 Sculpted Holiday Incoming-Wormhole Easter Eggs (Cat, Santa, Goa'uld Santa!)
         client.execute_js("window.__stargateApp.setCameraPreset('front');")
@@ -568,7 +629,23 @@ def main() -> int:
             ep = SHOT_DIR / shot_name
             client.screenshot(ep)
             me, se = assert_non_blank_screenshot(ep)
-            print(f"[PASS] {shot_name} ({kind} Easter egg paused on Stargate pad) rendered (mean={me:.1f}, std={se:.1f})")
+            # Assert ZERO upper-left HUD text overflow inside .hud-top-left even during incoming wormholes!
+            hud_overflow = client.execute_js(
+                """
+                const panel = document.querySelector('.hud-top-left').getBoundingClientRect();
+                const kids = Array.from(document.querySelectorAll('.hud-top-left *'));
+                const bad = [];
+                for (const el of kids) {
+                  const r = el.getBoundingClientRect();
+                  if (r.width > 0 && (r.right > panel.right + 1.5 || r.left < panel.left - 1.5)) {
+                    bad.push({ tag: el.tagName, cls: el.className, text: (el.textContent || '').slice(0, 32), right: r.right, panelRight: panel.right });
+                  }
+                }
+                return bad;
+                """
+            )
+            assert hud_overflow == [], f"HUD top-left text overflow detected during {kind}: {hud_overflow}"
+            print(f"[PASS] {shot_name} ({kind} Easter egg paused on Stargate pad, zero HUD overflow) rendered (mean={me:.1f}, std={se:.1f})")
             if kind == "cat":
                 # Also advance cat out into the snow & capture the 5 stepped dark-gunmetal SG-1 Transport Rings!
                 client.execute_js("window.__stargateApp.setSpeedMultiplier(6.0);")

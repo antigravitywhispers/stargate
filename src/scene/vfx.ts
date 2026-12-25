@@ -156,6 +156,7 @@ export class StargateVfx {
     uRetractTaper: { value: number };
     uFlowPhase: { value: number };
     uLocalCam: { value: THREE.Vector3 };
+    uLocalToClip: { value: THREE.Matrix4 };
   };
   private kawooshMode: KawooshMode = 'classic';
 
@@ -559,30 +560,37 @@ export class StargateVfx {
       uRetractTaper: { value: 0 },
       uFlowPhase: { value: 0 },
       uLocalCam: { value: new THREE.Vector3(0, 0, 10) },
+      uLocalToClip: { value: new THREE.Matrix4() },
     };
 
     const sdfMat = new THREE.ShaderMaterial({
-      transparent: true,
+      glslVersion: THREE.GLSL3,
+      transparent: false,
       depthWrite: true,
-      side: THREE.BackSide,
+      depthTest: true,
+      side: THREE.FrontSide,
       uniforms: this.sdfUniforms,
       vertexShader: /* glsl */ `
-        varying vec3 vLocalPos;
+        out vec3 vLocalPos;
         void main() {
-          // BoxGeometry spans z in [+0.04, +6.14] (strictly in front of flat z=0 Event Horizon so BackSide passes depthTest!)
+          // BoxGeometry spans z in [+0.02, +6.16] in StargateVfx local space (z=0 is flat Event Horizon)
           vLocalPos = position + vec3(0.0, 0.0, 3.09);
           vec4 wp = modelMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * viewMatrix * wp;
         }
       `,
       fragmentShader: /* glsl */ `
+        precision highp float;
+
         uniform float uTime;
         uniform float uVortexExtend;
         uniform float uRetractTaper;
         uniform float uFlowPhase;
         uniform vec3 uLocalCam;
+        uniform mat4 uLocalToClip;
 
-        varying vec3 vLocalPos;
+        in vec3 vLocalPos;
+        out vec4 fragColor;
 
         ${NOISE_GLSL}
 
@@ -597,22 +605,21 @@ export class StargateVfx {
           float L = max(0.08, 4.65 * ext);
           float rCyl = mix(1.02, 0.48, uRetractTaper);
 
-          // 1) Strictly cylindrical main water column along +Z (z in [0, L - 0.55])
+          // 1) Strictly cylindrical main water column along +Z
           float zEnd = max(0.05, L - 0.58 * clamp(ext, 0.0, 1.0));
           float zClamped = clamp(p.z, 0.0, zEnd);
           float bodyRipple = sin(p.z * 3.8 - uFlowPhase * 2.4) * 0.042 * smoothstep(0.35, 1.1, p.z);
           float dCyl = length(p - vec3(0.0, 0.0, zClamped)) - (rCyl + bodyRipple);
 
-          // 2) Seamless flared meniscus collar anchored smoothly onto the flat Event Horizon (z = 0.04)
-          float rBase = mix(2.26, rCyl * 1.02, smoothstep(0.04, 0.95, p.z));
-          float dCollar = max(length(p.xy) - rBase, abs(p.z - 0.16) - 0.16);
-          float dBody = smin(dCyl, dCollar, 0.64);
+          // 2) Seamless flared meniscus collar anchored smoothly onto the flat Event Horizon (z = 0.02)
+          float rBase = mix(2.36, rCyl * 1.02, smoothstep(0.02, 0.96, p.z));
+          float dCollar = max(length(p.xy) - rBase, abs(p.z - 0.14) - 0.16);
+          float dBody = smin(dCyl, dCollar, 0.66);
 
           // 3) Plump convex spherical metaball bubble cluster concentrated at the erupting rounded tip!
           float tipScale = smoothstep(0.06, 0.48, ext) * (1.0 - uRetractTaper * 0.66);
           float dBubbles = 1e5;
           if (tipScale > 0.01) {
-            // Central rounded dome crown
             vec3 c0 = vec3(
               sin(uTime * 3.1) * 0.10,
               cos(uTime * 2.7) * 0.10,
@@ -620,7 +627,6 @@ export class StargateVfx {
             );
             dBubbles = length(p - c0) - 0.68 * tipScale;
 
-            // 6 large plump outer crown bubbles boiling & rolling forward around the tip perimeter
             for (int i = 0; i < 6; i++) {
               float fi = float(i);
               float ang = fi * 1.04719755 + uTime * 0.78 + sin(fi * 2.3 + uTime * 1.6) * 0.28;
@@ -632,7 +638,6 @@ export class StargateVfx {
               dBubbles = smin(dBubbles, length(p - bc) - bRad, 0.16 * tipScale + 0.015);
             }
 
-            // 7 medium convex foreground bubbles right on the leading dome & upper shoulder
             for (int j = 0; j < 7; j++) {
               float fj = float(j);
               float ang = fj * 0.8975979 - uTime * 1.05 + 0.52;
@@ -646,8 +651,7 @@ export class StargateVfx {
           }
 
           float d = smin(dBody, dBubbles, 0.24 * tipScale + 0.03);
-          // Secondary return value tracks bubble dominance (0 on smooth cylinder, 1 on convex tip bubbles!)
-          float bubbleMask = clamp((dBody - dBubbles) * 1.8 + 0.5, 0.0, 1.0) * smoothstep(L * 0.35, L * 0.78, p.z);
+          float bubbleMask = clamp((dBody - dBubbles) * 1.8 + 0.5, 0.0, 1.0) * smoothstep(L * 0.32, L * 0.76, p.z);
           return vec2(d, bubbleMask);
         }
 
@@ -673,14 +677,20 @@ export class StargateVfx {
           return vec2(tNear, tFar);
         }
 
+        // High-frequency 3D water chop heightfield matching the Event Horizon puddle optics!
+        float waterChop3(vec3 q, float t) {
+          float s1 = fbm3(q * 2.2 + vec3(t * 0.32, -t * 0.26, 0.0));
+          float s2 = fbm3(q * 4.8 + vec3(-t * 0.42, t * 0.35, 3.9));
+          return (s1 - 0.5) * 0.65 + (s2 - 0.5) * 0.45;
+        }
+
         void main() {
           if (uVortexExtend <= 0.004) discard;
 
           vec3 ro = uLocalCam;
           vec3 rd = normalize(vLocalPos - ro);
 
-          // Raymarch strictly inside the proxy box in front of the flat Event Horizon (z in [+0.04, +6.14])
-          vec2 hitBox = intersectBox(ro, rd, vec3(-2.52, -2.52, 0.04), vec3(2.52, 2.52, 6.12));
+          vec2 hitBox = intersectBox(ro, rd, vec3(-2.54, -2.54, 0.02), vec3(2.54, 2.54, 6.14));
           float tStart = max(0.0, hitBox.x);
           float tEnd = hitBox.y;
           if (tEnd <= tStart) discard;
@@ -691,76 +701,111 @@ export class StargateVfx {
           for (int stepIdx = 0; stepIdx < 48; stepIdx++) {
             vec3 p = ro + rd * t;
             vec2 res = mapKawoosh(p);
-            if (res.x < 0.012) {
+            if (res.x < 0.010) {
               hit = true;
               bubbleMask = res.y;
               break;
             }
-            t += max(0.025, res.x * 0.86);
+            t += max(0.022, res.x * 0.86);
             if (t > tEnd) break;
           }
           if (!hit) discard;
 
           vec3 p = ro + rd * t;
-          // Discard tiny ring-lip overshoot outside inner aperture radius near z = 0
-          if (p.z < 0.12 && length(p.xy) > ${STARGATE_INNER_RADIUS.toFixed(3)}) discard;
+          if (p.z < 0.10 && length(p.xy) > ${STARGATE_INNER_RADIUS.toFixed(3)}) discard;
+
+          // Write EXACT per-pixel hardware depth so the SDF Kawoosh properly occludes everything behind it
+          // AND is cleanly occluded by foreground geometry (Stargate ring, pedestal, ramp railings, DHD)!
+          vec4 clipHit = uLocalToClip * vec4(p - vec3(0.0, 0.0, 3.09), 1.0);
+          float ndcZ = clipHit.z / clipHit.w;
+          gl_FragDepth = (gl_DepthRange.diff * ndcZ + gl_DepthRange.near + gl_DepthRange.far) * 0.5;
 
           vec3 Ngeom = calcNormal(p);
-          vec3 p3 = p * 1.15 + vec3(0.0, 0.0, -uFlowPhase * 1.15);
-          float ripA = fbm3(p3 * 1.85 + vec3(uTime * 0.35, -uTime * 0.25, 0.0));
-          float ripB = fbm3(p3 * 3.6 + vec3(-uTime * 0.32, uTime * 0.28, 3.7));
-          vec3 N = normalize(Ngeom + vec3(ripA - 0.5, ripB - 0.5, (ripA - ripB) * 0.5) * 0.34);
+          vec3 p3 = p * 1.25 + vec3(0.0, 0.0, -uFlowPhase * 1.08);
 
+          // Analytical 3D water-chop bump gradient matching the Event Horizon's crisp liquid-mercury specular crackle!
+          float eps = 0.045;
+          float hC = waterChop3(p3, uTime);
+          float hX = waterChop3(p3 + vec3(eps, 0.0, 0.0), uTime);
+          float hY = waterChop3(p3 + vec3(0.0, eps, 0.0), uTime);
+          float hZ = waterChop3(p3 + vec3(0.0, 0.0, eps), uTime);
+          vec3 chopGrad = vec3(hC - hX, hC - hY, hC - hZ) * 4.8;
+
+          // Multi-scale effervescent cellular foam matching horizonMat's Worley bubble fizz!
+          float fineBubbles = worleyBubble3(p3 * 3.4 + vec3(uTime * 0.35, -uTime * 0.25, -uFlowPhase * 0.45));
+          float fizzyFoam = worleyBubble3(p3 * 7.2 + vec3(-uTime * 0.48, uTime * 0.42, 2.3));
+
+          vec3 N = normalize(Ngeom + chopGrad * 0.28 + vec3(fineBubbles - 0.5, fizzyFoam - 0.5, 0.0) * 0.22);
           vec3 V = -rd;
           float ndotv = max(dot(N, V), 0.0);
 
-          // Exact unified Event Horizon liquid-mercury & cerulean-blue water optics!
+          // Exact unified Event Horizon liquid-mercury specular highlights!
           vec3 L1 = normalize(vec3(-0.34, 0.68, 0.65));
           vec3 L2 = normalize(vec3(0.42, 0.34, 0.84));
           vec3 L3 = normalize(vec3(-0.08, -0.34, 0.94));
-          float diff = max(dot(N, L1), 0.0) * 0.62 + max(dot(N, L2), 0.0) * 0.42;
-          float s1 = pow(max(dot(N, normalize(L1 + V)), 0.0), 42.0);
-          float s2 = pow(max(dot(N, normalize(L2 + V)), 0.0), 32.0);
-          float s3 = pow(max(dot(N, normalize(L3 + V)), 0.0), 64.0);
-          float glint = smoothstep(0.26, 0.82, s1 * 0.95 + s2 * 0.80 + s3 * 0.92);
+          float diff = max(dot(N, L1), 0.0) * 0.60 + max(dot(N, L2), 0.0) * 0.44;
+          float s1 = pow(max(dot(N, normalize(L1 + V)), 0.0), 58.0);
+          float s2 = pow(max(dot(N, normalize(L2 + V)), 0.0), 42.0);
+          float s3 = pow(max(dot(N, normalize(L3 + V)), 0.0), 96.0);
+          float glint = smoothstep(0.28, 0.84, s1 * 0.98 + s2 * 0.82 + s3 * 0.92);
 
           // Subsurface water caustics
-          float c1 = fbm3(p3 * 1.5 + vec3(uTime * 0.26, -uTime * 0.24, 0.0));
-          float c2 = fbm3(p3 * 2.1 - vec3(uTime * 0.22, uTime * 0.20, -2.7));
-          float caustic = pow(clamp(1.0 - abs(c1 - c2) * 3.8, 0.0, 1.0), 2.1);
+          float c1 = fbm3(p3 * 1.48 + vec3(uTime * 0.26, -uTime * 0.24, 0.0));
+          float c2 = fbm3(p3 * 1.98 - vec3(uTime * 0.22, uTime * 0.20, -2.7));
+          float caustic = pow(clamp(1.0 - abs(c1 - c2) * 3.6, 0.0, 1.0), 2.1);
 
-          // Estimate smooth local ambient occlusion in metaball bubble creases (1 tap along normal!)
-          float ao = clamp(mapKawoosh(p + Ngeom * 0.22).x / 0.22, 0.28, 1.0);
+          // Smooth local ambient occlusion inside convex metaball creases
+          float ao = clamp(mapKawoosh(p + Ngeom * 0.22).x / 0.22, 0.22, 1.0);
 
+          // Exact Event Horizon cerulean-blue & frothy silver-white water palette!
           vec3 edgeDeep = vec3(0.05, 0.17, 0.42);
           vec3 midWater = vec3(0.14, 0.42, 0.76);
           vec3 brightAqua = vec3(0.38, 0.74, 0.96);
           vec3 bubbleWhite = vec3(0.95, 0.985, 1.0);
 
-          vec3 col = mix(edgeDeep, midWater, clamp((0.25 + diff * 0.78) * ao + (ripA - 0.45) * 0.30, 0.0, 1.0));
-          col = mix(col, brightAqua, clamp(caustic * 0.34 + bubbleMask * ao * 0.42 + (ripB - 0.35) * 0.24, 0.0, 1.0));
+          float bubbleShade = mix(0.28, 1.0, smoothstep(0.14, 0.78, ao * 0.65 + fineBubbles * 0.35));
+          vec3 col = mix(edgeDeep, midWater, clamp((0.24 + diff * 0.74) * bubbleShade + hC * 0.55, 0.0, 1.0));
+          col = mix(
+            col,
+            brightAqua,
+            clamp(
+              caustic * 0.34 +
+              smoothstep(0.34, 0.78, fineBubbles * 0.6 + ao * 0.4) * (0.34 + bubbleMask * 0.30),
+              0.0,
+              1.0
+            )
+          );
 
-          // Frothy luminous sea-foam crowns on the plump convex tip bubbles + glistening Fresnel rim
+          // Crisp liquid-mercury glints + frothy white sea-foam & fizzy bubbles matching the Event Horizon & tip crests!
           float fresnel = pow(1.0 - ndotv, 2.2);
-          float tipFoam = bubbleMask * smoothstep(0.38, 0.82, ripB * 0.65 + ao * 0.45);
-          col += mix(brightAqua, bubbleWhite, 0.88) * glint * 0.82;
-          col = mix(col, bubbleWhite, clamp(tipFoam * 0.56 + fresnel * 0.34 + uRetractTaper * 0.18, 0.0, 0.88));
+          float bubbleCrown = smoothstep(0.46, 0.84, fineBubbles * 0.55 + ao * 0.45) * (0.32 + bubbleMask * 0.55);
+          float fizzLayer = smoothstep(0.54, 0.88, fizzyFoam * 0.70 + (hC + 0.5) * 0.30) * (0.55 + bubbleMask * 0.45 + uRetractTaper * 0.45);
+          col += mix(brightAqua, bubbleWhite, 0.90) * glint * 0.92;
+          col = mix(col, bubbleWhite, clamp(bubbleCrown * 0.56 + fizzLayer * 0.48 + fresnel * 0.28, 0.0, 0.88));
 
-          // Seamless optical blend where the base meniscus meets the flat Event Horizon at z = 0.04
-          float baseBlend = smoothstep(0.04, 0.14, p.z);
-          gl_FragColor = vec4(col, baseBlend);
+          // Strictly opaque (alpha = 1.0) with exact gl_FragDepth!
+          fragColor = vec4(col, 1.0);
         }
       `,
     });
 
-    this.sdfMesh = new THREE.Mesh(new THREE.BoxGeometry(5.1, 5.1, 6.1), sdfMat);
+    this.sdfMesh = new THREE.Mesh(new THREE.BoxGeometry(5.12, 5.12, 6.14), sdfMat);
     this.sdfMesh.position.set(0, 0, 3.09);
     this.sdfMesh.visible = false;
     this.sdfMesh.renderOrder = 2;
     this.sdfMesh.frustumCulled = false;
     this.sdfMesh.onBeforeRender = (_renderer, _scene, camera) => {
-      this.sdfUniforms.uLocalCam.value.copy(camera.position);
-      this.group.worldToLocal(this.sdfUniforms.uLocalCam.value);
+      const lc = this.sdfUniforms.uLocalCam.value;
+      lc.copy(camera.position);
+      this.group.worldToLocal(lc);
+      this.sdfUniforms.uLocalToClip.value
+        .copy(camera.projectionMatrix)
+        .multiply(camera.matrixWorldInverse)
+        .multiply(this.sdfMesh.matrixWorld);
+      // Use FrontSide when outside bounding box (never rejected by Event Horizon behind!), BackSide only when inside!
+      const inside =
+        Math.abs(lc.x) < 2.62 && Math.abs(lc.y) < 2.62 && lc.z > -0.05 && lc.z < 6.24;
+      sdfMat.side = inside ? THREE.BackSide : THREE.FrontSide;
     };
     this.group.add(this.sdfMesh);
 
@@ -986,15 +1031,21 @@ export class StargateVfx {
 
   /**
    * Pre-compiles and caches all VFX GLSL shader programs up front so the very first
-   * wormhole activation (in both Classic and 3D SDF Metaball modes) has zero GPU compile stall!
+   * wormhole activation has zero GPU compile stall! (`includeSdf = false` on mobile avoids
+   * hitting mobile WebGL shader-compilation watchdogs at page load.)
    */
-  public prewarm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
+  public prewarm(
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    includeSdf = true,
+  ): void {
     const prevH = this.horizonMesh.visible;
     const prevSdf = this.sdfMesh.visible;
     const prevF = this.flashMesh.visible;
     const prevS = this.sprayPoints.visible;
     this.horizonMesh.visible = true;
-    this.sdfMesh.visible = true;
+    this.sdfMesh.visible = includeSdf;
     this.flashMesh.visible = true;
     this.sprayPoints.visible = true;
     renderer.compile(scene, camera);
@@ -1012,6 +1063,7 @@ export class StargateVfx {
       this.sdfUniforms.uVortexExtend.value = 0;
       this.sdfUniforms.uRetractTaper.value = 0;
       this.sdfMesh.visible = false;
+      this.flashMesh.visible = false;
       this.sprayPoints.visible = false;
       this.vortexTipLight.intensity = 0;
     }
@@ -1040,7 +1092,7 @@ export class StargateVfx {
         this.horizonSealed = true;
       }
 
-      if (t < 0.85) {
+      if (!this.irisBlocking && t < 0.85) {
         const ringR = Math.max(0.0, 1.0 - seal);
         this.flashUniforms.uRingRadius.value = ringR;
         const rampUp = THREE.MathUtils.smoothstep(t, 0.0, 0.25);

@@ -35,6 +35,7 @@ export interface DialControllerHooks {
   playKawoosh: () => void;
   playIncomingAnnounce?: () => void;
   playIncomingWormhole?: () => void;
+  isIrisClosed?: () => boolean;
   startEventHorizonHum: () => void;
   stopEventHorizonHum: () => void;
   playShutdown: () => void;
@@ -540,19 +541,32 @@ export class DialController {
         if (this.phaseElapsed >= totalDur) {
           const incomingLabel = this.cascadeIncomingLabel;
           this.cascadeIncomingLabel = null;
+          const irisClosed = this.hooks.isIrisClosed?.() ?? false;
           if (incomingLabel) {
             this.activeDestination = incomingLabel;
-            this.phase = 'KAWOOSH';
-            this.phaseElapsed = 0;
-            this.humStarted = false;
-            this.hooks.triggerKawoosh();
-            if (this.hooks.playIncomingWormhole) {
-              this.hooks.playIncomingWormhole();
+            if (irisClosed) {
+              // Closed Titanium Iris suppresses the kawoosh completely — seal Event Horizon directly behind the Iris!
+              this.phase = 'ACTIVE';
+              this.phaseElapsed = 0;
+              this.humStarted = true;
+              this.hooks.setEventHorizonActive(true);
+              this.hooks.startEventHorizonHum();
+              this.hooks.setDialChevronGlow(7, 1.05);
+              this.statusMessage = `Incoming wormhole active behind closed Iris (${incomingLabel}).`;
+              this.emitState();
             } else {
-              this.hooks.playKawoosh();
+              this.phase = 'KAWOOSH';
+              this.phaseElapsed = 0;
+              this.humStarted = false;
+              this.hooks.triggerKawoosh();
+              if (this.hooks.playIncomingWormhole) {
+                this.hooks.playIncomingWormhole();
+              } else {
+                this.hooks.playKawoosh();
+              }
+              this.statusMessage = `Unscheduled off-world activation! ${incomingLabel}`;
+              this.emitState();
             }
-            this.statusMessage = `Unscheduled off-world activation! ${incomingLabel}`;
-            this.emitState();
           } else {
             this.beginKawoosh();
           }
@@ -631,6 +645,20 @@ export class DialController {
   private beginKawoosh(): void {
     const matched = findCanonicalAddress(this.dialedGlyphs);
     this.activeDestination = matched ? matched.name : null;
+    if (this.hooks.isIrisClosed?.()) {
+      // Closed Titanium Iris blocks the kawoosh — establish flat Event Horizon directly behind the Iris!
+      this.phase = 'ACTIVE';
+      this.phaseElapsed = 0;
+      this.humStarted = true;
+      this.hooks.setEventHorizonActive(true);
+      this.hooks.startEventHorizonHum();
+      this.hooks.setDialChevronGlow(7, 1.05);
+      this.statusMessage = matched
+        ? `Wormhole active to ${matched.name} behind closed Iris (kawoosh suppressed).`
+        : 'Wormhole active behind closed Iris (kawoosh suppressed).';
+      this.emitState();
+      return;
+    }
     this.phase = 'KAWOOSH';
     this.phaseElapsed = 0;
     this.humStarted = false;

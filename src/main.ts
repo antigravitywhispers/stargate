@@ -54,34 +54,62 @@ function bootstrap(): void {
   const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement | null;
   if (!canvas) return;
 
-  // --- 1. RENDERER ---
+  const isMobile =
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+    (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+
+  // --- 1. RENDERER (with mobile-safe fallback so phones never crash or stall WebGL startup) ---
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
-      powerPreference: 'high-performance',
+      antialias: !isMobile,
+      powerPreference: isMobile ? 'default' : 'high-performance',
     });
-  } catch (err) {
-    showWebGLError(`Could not start WebGL renderer: ${String(err)}`);
-    return;
+  } catch {
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: false,
+        powerPreference: 'default',
+      });
+    } catch (err) {
+      showWebGLError(`Could not start WebGL renderer: ${String(err)}`);
+      return;
+    }
   }
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+  });
+
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = !isMobile;
+  if (!isMobile) {
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  }
   renderer.localClippingEnabled = true;
 
   // --- 2. SCENE, PROCEDURAL PMREM ENVIRONMENT, CAMERA & TEXTURES ---
   const scene = new THREE.Scene();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environment = envTex;
-  scene.environmentIntensity = 0.52;
-  pmrem.dispose();
+  if (!isMobile) {
+    try {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environment = envTex;
+      scene.environmentIntensity = 0.52;
+      pmrem.dispose();
+    } catch {
+      // Fall back gracefully if GPU lacks half-float PMREM support
+      scene.add(new THREE.HemisphereLight(0xb8dcff, 0x263244, 0.55));
+    }
+  } else {
+    // Lightweight hemisphere reflection fill on mobile avoids heavy offscreen PMREM render targets
+    scene.add(new THREE.HemisphereLight(0xb8dcff, 0x263244, 0.62));
+  }
 
   const camera = new THREE.PerspectiveCamera(
     56,
@@ -155,9 +183,9 @@ function bootstrap(): void {
     const isSgc = env.id === 'sgc-bunker';
     stargate.setSnowVisible(isSnow);
     dhd.setSnowVisible(isSnow);
-    // SGC Bunker supplies its own steel gate clamp, embarkation ramp & Titanium Iris
+    // SGC Bunker supplies its own steel gate clamp & embarkation ramp; Titanium Iris is available in ALL scenes!
     stargate.setPedestalVisible(!isSgc);
-    iris.setAvailable(isSgc);
+    iris.setAvailable(true);
     vfx.setIrisBlocking(iris.isBlockingKawoosh());
     syncIrisButtonUi();
   };
@@ -285,6 +313,7 @@ function bootstrap(): void {
     playKawoosh: () => audio.playKawoosh(),
     playIncomingAnnounce: () => audio.playIncomingAnnounce(),
     playIncomingWormhole: () => audio.playIncomingWormhole(),
+    isIrisClosed: () => iris.isBlockingKawoosh(),
     startEventHorizonHum: () => audio.startEventHorizonHum(),
     stopEventHorizonHum: () => audio.stopEventHorizonHum(),
     playShutdown: () => audio.playShutdown(),
@@ -292,7 +321,7 @@ function bootstrap(): void {
     onStateChange: renderHudState,
   });
 
-  // --- 7B. HOLIDAY INCOMING-WORMHOLE EASTER EGGS (Black Cat in Santa Hat & Santa with Present) ---
+  // --- 7B. HOLIDAY INCOMING-WORMHOLE EASTER EGGS (Black Cat in Santa Hat, Santa, Goa'uld Santa) ---
   const easterEggs = new HolidayEasterEggManager({
     isGateIdle: () => dialController.getSnapshot().phase === 'IDLE',
     isGateActive: () => dialController.getSnapshot().phase === 'ACTIVE',
@@ -307,6 +336,12 @@ function bootstrap(): void {
     playSantaHoHoHo: () => audio.playSantaHoHoHo(),
     playGoauldJaffaKree: () => audio.playGoauldJaffaKree(),
     playRingTransporter: () => audio.playRingTransporter(),
+    playCodeReceived: () => audio.playCodeReceived(),
+    playIrisThud: () => audio.playIrisThud(),
+    triggerIrisImpact: () => iris.triggerImpactFlash(),
+    setStatusMessage: (msg) => {
+      statusMessage.textContent = msg;
+    },
     getCameraPosition: () => camera.position,
     sampleGroundHeight: (x, z) => activeEnv.sampleGroundHeight(x, z),
   });
@@ -427,47 +462,78 @@ function bootstrap(): void {
     hoverReadout.hidden = false;
   };
 
+  const activePointers = new Set<number>();
+  let multiTouchGesture = false;
+
   canvas.addEventListener('pointermove', (e) => {
+    if (activePointers.size > 1 || multiTouchGesture) {
+      pointerDownPos = null;
+      updateHoverUi(null);
+      dhd.setHoveredObject(null);
+      return;
+    }
     if (pointerDownPos) {
       const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-      if (moved > 6) {
+      if (moved > 8) {
         canvas.classList.add('is-dragging');
         updateHoverUi(null);
         dhd.setHoveredObject(null);
         return;
       }
     }
-    const hitObj = raycastDhd(e.clientX, e.clientY);
-    const hitInfo = dhd.setHoveredObject(hitObj);
-    updateHoverUi(hitInfo);
+    if (e.pointerType !== 'touch') {
+      const hitObj = raycastDhd(e.clientX, e.clientY);
+      const hitInfo = dhd.setHoveredObject(hitObj);
+      updateHoverUi(hitInfo);
+    }
   });
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     audio.unlock();
+    activePointers.add(e.pointerId);
+    if (activePointers.size > 1) {
+      multiTouchGesture = true;
+      pointerDownPos = null;
+      return;
+    }
     pointerDownPos = { x: e.clientX, y: e.clientY };
   });
 
   canvas.addEventListener('pointerup', (e) => {
+    activePointers.delete(e.pointerId);
     canvas.classList.remove('is-dragging');
-    if (e.button !== 0 || !pointerDownPos) {
+    if (multiTouchGesture) {
+      if (activePointers.size === 0) multiTouchGesture = false;
+      pointerDownPos = null;
+      return;
+    }
+    if ((e.pointerType === 'mouse' && e.button !== 0) || !pointerDownPos) {
       pointerDownPos = null;
       return;
     }
     const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
     pointerDownPos = null;
 
-    // Only treat as a DHD button press if the user clicked rather than dragged the camera
-    if (dist <= 6) {
+    // Only treat as a DHD button press if the user tapped/clicked rather than dragged the camera
+    const tapTolerance = e.pointerType === 'touch' ? 12 : 6;
+    if (dist <= tapTolerance) {
       const hitObj = raycastDhd(e.clientX, e.clientY);
       const hitInfo = dhd.setHoveredObject(hitObj);
-      updateHoverUi(hitInfo);
+      updateHoverUi(e.pointerType === 'touch' ? null : hitInfo);
       if (hitInfo?.kind === 'glyph') {
         dialController.pressDhdGlyph(hitInfo.glyphId, hitInfo.keyIndex, hitInfo.ring === 'inner');
       } else if (hitInfo?.kind === 'dome') {
         dialController.pressDhdDome();
       }
     }
+  });
+
+  canvas.addEventListener('pointercancel', (e) => {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size === 0) multiTouchGesture = false;
+    pointerDownPos = null;
+    canvas.classList.remove('is-dragging');
   });
 
   canvas.addEventListener('pointerleave', () => {
@@ -686,13 +752,28 @@ function bootstrap(): void {
 
   // Render first frame immediately for snappy time-to-first-paint, then pre-warm hidden VFX & cached
   // Easter egg visitor/Ring Transporter shaders right away so first activation & travel have ZERO compile hitch!
+  // On mobile GPUs, stagger prewarm and defer heavy SDF raymarch compilation until toggled to prevent watchdog kills.
   renderer.render(scene, camera);
   window.setTimeout(() => {
-    vfx.prewarm(renderer, scene, camera);
-    easterEggs.prewarm(renderer, scene, camera);
-  }, 60);
+    try {
+      vfx.prewarm(renderer, scene, camera, !isMobile);
+    } catch {
+      // Ignore optional prewarm errors on restricted mobile drivers
+    }
+  }, isMobile ? 160 : 60);
+  window.setTimeout(() => {
+    try {
+      easterEggs.prewarm(renderer, scene, camera);
+    } catch {
+      // Ignore optional prewarm errors
+    }
+  }, isMobile ? 420 : 90);
 
   requestAnimationFrame(animate);
 }
 
-bootstrap();
+try {
+  bootstrap();
+} catch (err) {
+  showWebGLError(`Failed to initialize 3D Stargate: ${String(err)}`);
+}

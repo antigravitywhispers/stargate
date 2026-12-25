@@ -30,9 +30,10 @@ export class StargateIris {
   private readonly bladeMaterials: THREE.MeshStandardMaterial[] = [];
   private readonly centerSealDisc: THREE.Mesh;
 
-  private available = false;
+  private available = true;
   private targetClosed = false;
   private progress = 0; // 0 = fully open, 1 = fully closed
+  private impactFlash = 0; // Brief kinetic shock shudder when Goa'uld impacts closed Iris
   private readonly animSpeed = 1 / 1.85; // ~1.85s matching authentic SG-1 Iris open/close audio glide
 
   constructor(textures: ProceduralTextureSet) {
@@ -211,6 +212,10 @@ export class StargateIris {
     this.centerSealDisc.visible = this.progress > 0.96;
   }
 
+  public triggerImpactFlash(): void {
+    this.impactFlash = 1.0;
+  }
+
   public update(dt: number, gateEnergy: number): void {
     if (!this.available) return;
 
@@ -225,13 +230,27 @@ export class StargateIris {
       this.applyBladeAngles();
     }
 
+    if (this.impactFlash > 0.001) {
+      this.impactFlash = Math.max(0, this.impactFlash - dt * 2.2);
+      // Brief metallic recoil shudder along +Z on impact
+      const shudder = Math.sin(this.impactFlash * Math.PI * 6) * this.impactFlash * 0.014;
+      this.group.position.z = IRIS_Z + shudder;
+    } else {
+      this.group.position.z = IRIS_Z;
+    }
+
     this.group.visible = this.progress > 0.002;
 
-    // Subtle cool cerulean metallic reflection sheen when an active Event Horizon sits millimeters behind the closed Iris!
+    // Subtle cool cerulean reflection sheen + brief warm metallic impact flare when something slams the closed Iris!
     const bounce = this.progress > 0.4 ? gateEnergy * 0.16 : 0;
+    const hitGlow = this.impactFlash * 0.55;
     for (let i = 0; i < 2; i++) {
-      this.bladeMaterials[i].emissive.setRGB(0.06 * bounce, 0.24 * bounce, 0.42 * bounce);
-      this.bladeMaterials[i].emissiveIntensity = bounce > 0.001 ? 1.0 : 0.0;
+      this.bladeMaterials[i].emissive.setRGB(
+        0.06 * bounce + 0.48 * hitGlow,
+        0.24 * bounce + 0.56 * hitGlow,
+        0.42 * bounce + 0.72 * hitGlow,
+      );
+      this.bladeMaterials[i].emissiveIntensity = bounce + hitGlow > 0.001 ? 1.0 : 0.0;
     }
   }
 }

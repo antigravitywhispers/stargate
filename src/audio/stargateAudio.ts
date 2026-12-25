@@ -21,6 +21,8 @@ type ClipId =
   | 'dial_fail'
   | 'iris_close'
   | 'iris_open'
+  | 'code_received'
+  | 'iris_thud'
   | 'incoming_announce'
   | 'incoming_wormhole'
   | 'cat_meow'
@@ -54,6 +56,8 @@ const CLIP_FILES: Readonly<Record<ClipId, string>> = {
   dial_fail: './audio/dial_fail.mp3',
   iris_close: './audio/iris_close.mp3',
   iris_open: './audio/iris_open.mp3',
+  code_received: './audio/code_received.mp3',
+  iris_thud: './audio/iris_thud.mp3',
   incoming_announce: './audio/incoming_announce.mp3',
   incoming_wormhole: './audio/incoming_wormhole.mp3',
   cat_meow: './audio/cat_meow.mp3',
@@ -342,6 +346,20 @@ export class StargateAudioEngine {
     this.unlock();
     if (!this.playBufferOneShot('iris_open', 0.92, 1.0)) {
       this.playFallbackTone(240, 0.4, 0.18);
+    }
+  }
+
+  public playCodeReceived(): void {
+    this.unlock();
+    if (!this.playBufferOneShot('code_received', 0.98, 1.0)) {
+      this.playFallbackTone(620, 0.25, 0.14);
+    }
+  }
+
+  public playIrisThud(): void {
+    this.unlock();
+    if (!this.playBufferOneShot('iris_thud', 1.0, 1.0)) {
+      this.playFallbackTone(78, 0.42, 0.28);
     }
   }
 
