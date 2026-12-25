@@ -1,0 +1,185 @@
+[
+  {
+    "category": "chevron",
+    "id": "chevron_el_shotgun_stone",
+    "tool": "ElevenLabs SFX v2",
+    "label": "ElevenLabs A \u2014 Heavy Stone Pump-Shotgun Rack & Granite Lock",
+    "file": "options/chevron_el_shotgun_stone.mp3",
+    "metrics": {
+      "spectral_flatness": 0.6417,
+      "tonal_peak_ratio": 12.21,
+      "duration_s": 1.32
+    }
+  },
+  {
+    "category": "chevron",
+    "id": "chevron_el_rifle_stone",
+    "tool": "ElevenLabs SFX v2",
+    "label": "ElevenLabs B \u2014 Oversized Stone & Iron Rifle Bolt Action",
+    "file": "options/chevron_el_rifle_stone.mp3",
+    "metrics": {
+      "spectral_flatness": 0.5358,
+      "tonal_peak_ratio": 13.84,
+      "duration_s": 1.32
+    }
+  },
+  {
+    "category": "kawoosh",
+    "id": "kawoosh_el_vortex_thunder",
+    "tool": "ElevenLabs SFX v2",
+    "label": "ElevenLabs A \u2014 Shimmer Ignition -> Cavernous Energy-Vortex Thunder & Pullback",
+    "file": "options/kawoosh_el_vortex_thunder.mp3",
+    "metrics": {
+      "spectral_flatness": 0.4316,
+      "tonal_peak_ratio": 66.02,
+      "duration_s": 3.76
+    }
+  },
+  {
+    "category": "kawoosh",
+    "id": "kawoosh_el_plasma_geyser",
+    "tool": "ElevenLabs SFX v2",
+    "label": "ElevenLabs B \u2014 Explosive Sub-Bass Energy Geyser & Vacuum Suck-Back",
+    "file": "options/kawoosh_el_plasma_geyser.mp3",
+    "metrics": {
+      "spectral_flatness": 0.2139,
+      "tonal_peak_ratio": 100.94,
+      "duration_s": 3.76
+    }
+  },
+  {
+    "category": "iris",
+    "id": "iris_el_sheet_metal_a",
+    "tool": "ElevenLabs SFX v2",
+    "label": "ElevenLabs A \u2014 Overlapping Titanium Sheet Metal Plates Sliding Shut",
+    "file": "options/iris_el_sheet_metal_a.mp3",
+    "metrics": {
+      "spectral_flatness": 0.4318,
+      "tonal_peak_ratio": 46.43,
+      "duration_s": 1.48
+    }
+  },
+  {
+    "category": "iris",
+    "id": "iris_el_sheet_metal_b",
+    "tool": "ElevenLabs SFX v2",
+    "label": "ElevenLabs B \u2014 Industrial Steel Blast Shutter Sheet Glide",
+    "file": "options/iris_el_sheet_metal_b.mp3",
+    "metrics": {
+      "spectral_flatness": 0.1655,
+      "tonal_peak_ratio": 180.64,
+      "duration_s": 1.48
+    }
+  },
+  {
+    "category": "chevron",
+    "id": "chevron_cc0_dsp",
+    "tool": "Freesound CC0 + DSP",
+    "label": "CC0 Physical Foley \u2014 Stone Slide & Granite Bolt Slam",
+    "file": "options/chevron_cc0_dsp.mp3",
+    "metrics": {
+      "spectral_flatness": 0.0134,
+      "tonal_peak_ratio": 15827.69,
+      "duration_s": 1.25
+    }
+  },
+  {
+    "category": "kawoosh",
+    "id": "kawoosh_cc0_dsp",
+    "tool": "Freesound CC0 + DSP",
+    "label": "CC0 Physical Foley \u2014 Episode-Envelope Booming Vortex & Pullback",
+    "file": "options/kawoosh_cc0_dsp.mp3",
+    "metrics": {
+      "spectral_flatness": 0.0089,
+      "tonal_peak_ratio": 11366.11,
+      "duration_s": 3.6
+    }
+  },
+  {
+    "category": "iris",
+    "id": "iris_cc0_dsp",
+    "tool": "Freesound CC0 + DSP",
+    "label": "CC0 Physical Foley \u2014 Layered Sheet-Metal Plate Glide & Seat",
+    "file": "options/iris_cc0_dsp.mp3",
+    "metrics": {
+      "spectral_flatness": 0.0027,
+      "tonal_peak_ratio": 14889.33,
+      "duration_s": 1.45
+    }
+  },
+  {
+    "category": "chevron",
+    "id": "chevron_tangoflux_stone_cock",
+    "tool": "TangoFlux (Local GPU)",
+    "label": "TangoFlux \u2014 Exaggerated Stone Pump-Action Cocking & Slam",
+    "file": "options/chevron_tangoflux_stone_cock.mp3",
+    "metrics": {
+      "spectral_flatness": 0.6385,
+      "tonal_peak_ratio": 6.54,
+      "duration_s": 1.45
+    }
+  },
+  {
+    "category": "kawoosh",
+    "id": "kawoosh_tangoflux_vortex",
+    "tool": "TangoFlux (Local GPU)",
+    "label": "TangoFlux \u2014 Energy Flare -> Booming Vortex Eruption & Suction",
+    "file": "options/kawoosh_tangoflux_vortex.mp3",
+    "metrics": {
+      "spectral_flatness": 0.1166,
+      "tonal_peak_ratio": 402.4,
+      "duration_s": 3.9
+    }
+  },
+  {
+    "category": "iris",
+    "id": "iris_tangoflux_sheet_metal",
+    "tool": "TangoFlux (Local GPU)",
+    "label": "TangoFlux \u2014 Flat Sheet Metal Plates Sliding Against Sheet Metal",
+    "file": "options/iris_tangoflux_sheet_metal.mp3",
+    "metrics": {
+      "spectral_flatness": 0.7726,
+      "tonal_peak_ratio": 10.08,
+      "duration_s": 1.6
+    }
+  },
+  {
+    "category": "chevron",
+    "id": "chevron_acestep_stone_cock",
+    "tool": "ACE-Step 1.5 (Local GPU Cover)",
+    "label": "ACE-Step 1.5 \u2014 Cover-Conditioned Stone Bolt-Action Cocking",
+    "file": "options/chevron_acestep_stone_cock.mp3",
+    "metrics": {
+      "spectral_flatness": 0.0348,
+      "tonal_peak_ratio": 9236.87,
+      "duration_s": 1.45,
+      "spectral_gate_passed": false
+    }
+  },
+  {
+    "category": "kawoosh",
+    "id": "kawoosh_acestep_vortex",
+    "tool": "ACE-Step 1.5 (Local GPU Cover)",
+    "label": "ACE-Step 1.5 \u2014 Cover-Conditioned SG-1 Kawoosh Eruption",
+    "file": "options/kawoosh_acestep_vortex.mp3",
+    "metrics": {
+      "spectral_flatness": 0.018,
+      "tonal_peak_ratio": 7651.24,
+      "duration_s": 3.9,
+      "spectral_gate_passed": false
+    }
+  },
+  {
+    "category": "iris",
+    "id": "iris_acestep_sheet_metal",
+    "tool": "ACE-Step 1.5 (Local GPU Cover)",
+    "label": "ACE-Step 1.5 \u2014 Sheet Metal Plates Sliding Against Sheet Metal",
+    "file": "options/iris_acestep_sheet_metal.mp3",
+    "metrics": {
+      "spectral_flatness": 0.0087,
+      "tonal_peak_ratio": 10888.24,
+      "duration_s": 1.6,
+      "spectral_gate_passed": false
+    }
+  }
+]

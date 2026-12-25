@@ -6,12 +6,20 @@ const BLADE_COUNT = 20;
 const R_PIVOT = STARGATE_INNER_RADIUS + 0.145; // 2.66m (tucked cleanly inside Stargate inner ring)
 const MAX_CLOSE_ANGLE = THREE.MathUtils.degToRad(56.5); // Seals 100% of aperture with zero center pinhole
 
+/** Recessed axial Z placement inside the Stargate throat (well clear of both z=0 horizon and z=+0.194 inner ring bevel). */
+export const IRIS_Z = 0.055;
+export const IRIS_BLADE_HALF_THICKNESS = 0.012; // 0.016 extrusion + 2 * 0.004 bevel -> ±0.012m around pivot Z
+export const IRIS_MAX_Z_OFFSET = 0.005 + (BLADE_COUNT - 1) * 0.00025; // ~0.00975m
+export const IRIS_MIN_BACK_Z = IRIS_Z - IRIS_BLADE_HALF_THICKNESS; // 0.043m (clears flat Event Horizon ripples)
+export const IRIS_MAX_FRONT_Z = IRIS_Z + IRIS_MAX_Z_OFFSET + IRIS_BLADE_HALF_THICKNESS; // 0.07675m (clears inner bevel & glyph tiles)
+
 /**
  * 3D Modeled Stargate Command (SGC) Armored Titanium/Trinium Iris.
  *
- * Mounts 20 overlapping curved crescent blades around the inner Stargate ring lip,
- * sitting millimeters in front of the flat Event Horizon (z = +0.165m).
- * - Open (progress = 0): blades sit strictly inside the Stargate ring wall (r in [2.53, 3.22]),
+ * Mounts 20 overlapping curved crescent blades deeply recessed inside the Stargate throat
+ * (`z = +0.055m`), sitting just in front of the flat Event Horizon (`z = 0`) while staying well
+ * behind the Stargate front inner bevel (`+0.194m`) and glyph ring (`+0.211m`) with zero clipping.
+ * - Open (progress = 0): blades sit strictly inside the Stargate ring wall (r in [2.53, 3.18]),
  *   completely invisible outside the ring and obstructing 0% of the aperture.
  * - Closed (progress = 1): all 20 curved blades spiral synchronously inward to form a
  *   100% opaque, interlocking metallic blast shield across the entire aperture.
@@ -29,7 +37,7 @@ export class StargateIris {
 
   constructor(textures: ProceduralTextureSet) {
     this.group.name = 'SgcTitaniumIris';
-    this.group.position.set(0, STARGATE_CENTER_Y, 0.165);
+    this.group.position.set(0, STARGATE_CENTER_Y, IRIS_Z);
     this.group.visible = false;
 
     const bladeGeo = this.createCrescentBladeGeometry();
@@ -72,8 +80,8 @@ export class StargateIris {
     for (let i = 0; i < BLADE_COUNT; i++) {
       const phi = (i / BLADE_COUNT) * Math.PI * 2;
       const pivot = new THREE.Group();
-      // Slight z-interleaving prevents any coplanar Z-fighting while keeping blades razor-tight
-      const zOffset = (i % 2) * 0.012 + i * 0.0005;
+      // Tight z-interleaving prevents coplanar Z-fighting while keeping the whole 20-blade stack slim inside the throat
+      const zOffset = (i % 2) * 0.005 + i * 0.00025;
       pivot.position.set(Math.cos(phi) * R_PIVOT, Math.sin(phi) * R_PIVOT, zOffset);
       pivot.rotation.z = phi;
 
@@ -93,11 +101,11 @@ export class StargateIris {
 
     // Tiny interlocking center hub boss that snaps closed at the final 3% of travel to guarantee zero pinhole
     this.centerSealDisc = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.18, 0.04, 20),
+      new THREE.CylinderGeometry(0.18, 0.18, 0.02, 20),
       matB,
     );
     this.centerSealDisc.rotation.x = Math.PI / 2;
-    this.centerSealDisc.position.z = 0.012;
+    this.centerSealDisc.position.z = 0.006;
     this.centerSealDisc.visible = false;
     this.group.add(this.centerSealDisc);
   }
@@ -136,14 +144,14 @@ export class StargateIris {
     shape.closePath();
 
     const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.032,
+      depth: 0.016,
       bevelEnabled: true,
-      bevelThickness: 0.008,
-      bevelSize: 0.008,
+      bevelThickness: 0.004,
+      bevelSize: 0.004,
       bevelSegments: 2,
       curveSegments: 16,
     });
-    geo.translate(0, 0, -0.016);
+    geo.translate(0, 0, -0.008);
     geo.computeVertexNormals();
     return geo;
   }

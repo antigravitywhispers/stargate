@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { STARGATE_DEPTH } from '../src/scene/stargate';
+import { IRIS_MAX_FRONT_Z, IRIS_MIN_BACK_Z, IRIS_Z } from '../src/scene/iris';
+import { computeEasterEggWalkPosition } from '../src/scene/easterEggs';
 import { createEnvironments } from '../src/scene/environments';
 import stargateSrc from '../src/scene/stargate.ts?raw';
 import vfxSrc from '../src/scene/vfx.ts?raw';
+import mainSrc from '../src/main.ts?raw';
 
 describe('3D material & geometry invariants', () => {
   // Verifies chevron glow sprites clear the front/back faces of the chevron crystal mesh along Z.
@@ -26,6 +29,70 @@ describe('3D material & geometry invariants', () => {
     expect(matBlock).toContain('transparent: false');
     expect(matBlock).toContain('depthWrite: true');
     expect(matBlock).toContain('gl_FragColor = vec4(col, 1.0);');
+  });
+
+  // Verifies hidden VFX meshes are pre-compiled via renderer.compile() at startup to prevent first-activation stalls.
+  it('pre-warms hidden VFX shaders with renderer.compile() during bootstrap', () => {
+    const prewarmBlock = vfxSrc.slice(
+      vfxSrc.indexOf('public prewarm('),
+      vfxSrc.indexOf('public setIrisBlocking('),
+    );
+    expect(prewarmBlock).toContain('this.horizonMesh.visible = true');
+    expect(prewarmBlock).toContain('this.flashMesh.visible = true');
+    expect(prewarmBlock).toContain('this.sprayPoints.visible = true');
+    expect(prewarmBlock).toContain('renderer.compile(scene, camera)');
+    expect(mainSrc).toContain('vfx.prewarm(renderer, scene, camera)');
+    // Ensure prewarm is NOT accidentally re-invoked every frame inside animate()
+    const animateBody = mainSrc.slice(
+      mainSrc.indexOf('const animate ='),
+      mainSrc.lastIndexOf('renderer.render(scene, camera);'),
+    );
+    expect(animateBody).not.toContain('vfx.prewarm(');
+  });
+
+  // Verifies the SGC Titanium Iris sits deeply recessed inside the Stargate throat with zero clipping
+  // against either the flat Event Horizon (z=0) or the inner glyph ring / front groove bevel.
+  it('recesses the SGC Titanium Iris cleanly between the Event Horizon and inner glyph ring', () => {
+    const innerGrooveFrontZ = (STARGATE_DEPTH * 0.5) * 0.72; // +0.1944m
+    const innerGlyphFrontZ = STARGATE_DEPTH * 0.39; // +0.2106m
+    expect(IRIS_Z).toBeGreaterThan(0.03);
+    expect(IRIS_MIN_BACK_Z).toBeGreaterThan(0.03); // Clears calm Event Horizon ripples (<= 0.025m)
+    expect(IRIS_MAX_FRONT_Z).toBeLessThan(innerGrooveFrontZ - 0.08);
+    expect(IRIS_MAX_FRONT_Z).toBeLessThan(innerGlyphFrontZ - 0.10);
+  });
+
+  // Verifies character walk-path height evaluators stay >= every platform, dais, and ramp top surface across u in [0, 1].
+  it('keeps Easter egg character walk trajectories strictly above platform, dais, and ramp surfaces', () => {
+    const envs = createEnvironments();
+    const snowEnv = envs.find((e) => e.id === 'snowy-forest')!;
+    const bunkerEnv = envs.find((e) => e.id === 'sgc-bunker')!;
+
+    for (const exitSide of [-1, 1]) {
+      for (let step = 0; step <= 100; step++) {
+        const u = step / 100;
+
+        // 1) Off-world circular stone dais (top y = 0.54 for r <= 3.88) & stone threshold (top y = 0.62 for |x|<1.95, z in [-0.85, 1.12])
+        const pOff = computeEasterEggWalkPosition(u, false, exitSide, (x, z) => snowEnv.sampleGroundHeight(x, z));
+        const gOff = snowEnv.sampleGroundHeight(pOff.x, pOff.z);
+        expect(pOff.y).toBeGreaterThanOrEqual(gOff - 1e-4);
+        const rOff = Math.hypot(pOff.x, pOff.z);
+        if (Math.abs(pOff.x) < 1.95 && pOff.z >= -0.85 && pOff.z <= 1.12) {
+          expect(pOff.y).toBeGreaterThanOrEqual(0.62);
+        } else if (rOff <= 3.88) {
+          expect(pOff.y).toBeGreaterThanOrEqual(0.54);
+        }
+
+        // 2) SGC Bunker threshold deck (top y = 0.70 for z <= 0.95) & sloping steel embarkation ramp (z in [0.95, 5.65])
+        const pSgc = computeEasterEggWalkPosition(u, true, exitSide, (x, z) => bunkerEnv.sampleGroundHeight(x, z));
+        const gSgc = bunkerEnv.sampleGroundHeight(pSgc.x, pSgc.z);
+        expect(pSgc.y).toBeGreaterThanOrEqual(gSgc - 1e-4);
+        if (Math.abs(pSgc.x) < 1.35 && pSgc.z >= -1.2 && pSgc.z <= 5.65) {
+          const expectedRampTop =
+            pSgc.z <= 0.95 ? 0.695 : 0.70 + (0.04 - 0.70) * Math.min(1, Math.max(0, (pSgc.z - 0.95) / 4.7));
+          expect(pSgc.y).toBeGreaterThanOrEqual(expectedRampTop - 0.01);
+        }
+      }
+    }
   });
 
   // Verifies all swappable planetary worlds expose 5 camera presets and keep the gate/DHD sanctuary flat.

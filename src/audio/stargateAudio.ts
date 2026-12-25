@@ -22,7 +22,20 @@ type ClipId =
   | 'iris_close'
   | 'iris_open'
   | 'cat_meow'
-  | 'santa_hohoho';
+  | 'cat_meow_squeaky'
+  | 'cat_meow_throaty'
+  | 'cat_meow_deep'
+  | 'cat_meow_random'
+  | 'santa_hohoho'
+  | 'santa_jaffa_kree';
+
+const CAT_MEOW_CLIPS: readonly ClipId[] = [
+  'cat_meow',
+  'cat_meow_squeaky',
+  'cat_meow_throaty',
+  'cat_meow_deep',
+  'cat_meow_random',
+];
 
 const CLIP_FILES: Readonly<Record<ClipId, string>> = {
   dhd_press_1: './audio/dhd_press_1.mp3',
@@ -39,7 +52,12 @@ const CLIP_FILES: Readonly<Record<ClipId, string>> = {
   iris_close: './audio/iris_close.mp3',
   iris_open: './audio/iris_open.mp3',
   cat_meow: './audio/cat_meow.mp3',
+  cat_meow_squeaky: './audio/cat_meow_squeaky.mp3',
+  cat_meow_throaty: './audio/cat_meow_throaty.mp3',
+  cat_meow_deep: './audio/cat_meow_deep.mp3',
+  cat_meow_random: './audio/cat_meow_random.mp3',
   santa_hohoho: './audio/santa_hohoho.mp3',
+  santa_jaffa_kree: './audio/santa_jaffa_kree.mp3',
 };
 
 interface ActiveLoop {
@@ -60,6 +78,7 @@ export class StargateAudioEngine {
 
   private spinLoop: ActiveLoop | null = null;
   private humLoop: ActiveLoop | null = null;
+  private lastCatMeowIdx = -1;
 
   public isMuted(): boolean {
     return this.muted;
@@ -322,8 +341,16 @@ export class StargateAudioEngine {
 
   public playCatMeow(): void {
     this.unlock();
-    if (!this.playBufferOneShot('cat_meow', 0.92, 1.0)) {
-      this.playFallbackTone(680, 0.28, 0.14);
+    let idx = Math.floor(Math.random() * CAT_MEOW_CLIPS.length);
+    if (idx === this.lastCatMeowIdx && CAT_MEOW_CLIPS.length > 1) {
+      idx = (idx + 1 + Math.floor(Math.random() * (CAT_MEOW_CLIPS.length - 1))) % CAT_MEOW_CLIPS.length;
+    }
+    this.lastCatMeowIdx = idx;
+    const clip = CAT_MEOW_CLIPS[idx];
+    if (!this.playBufferOneShot(clip, 0.94, 1.0)) {
+      if (!this.playBufferOneShot('cat_meow', 0.92, 1.0)) {
+        this.playFallbackTone(680, 0.28, 0.14);
+      }
     }
   }
 
@@ -331,6 +358,13 @@ export class StargateAudioEngine {
     this.unlock();
     if (!this.playBufferOneShot('santa_hohoho', 0.96, 1.0)) {
       this.playFallbackTone(190, 0.45, 0.16);
+    }
+  }
+
+  public playGoauldJaffaKree(): void {
+    this.unlock();
+    if (!this.playBufferOneShot('santa_jaffa_kree', 1.0, 1.0)) {
+      this.playFallbackTone(95, 0.75, 0.22);
     }
   }
 }

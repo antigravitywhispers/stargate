@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stargate SG-1 — Sound Effects Audition Board</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b111c;
+      --card: #131d2e;
+      --border: #253652;
+      --accent: #3eb5ff;
+      --amber: #f5a642;
+      --text: #e6eefb;
+      --muted: #8ea3c2;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 20px 60px;
+      background: radial-gradient(circle at top, #132138 0%, var(--bg) 60%);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      line-height: 1.45;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+      gap: 12px; margin-bottom: 24px; border-bottom: 1px solid var(--border); padding-bottom: 14px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; letter-spacing: 0.03em; }
+    a.back { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 0.92rem; }
+    p.intro { color: var(--muted); margin: 0 0 24px; font-size: 0.95rem; }
+    section { margin-bottom: 30px; }
+    h2 {
+      margin: 0 0 12px; font-size: 1.15rem; color: var(--amber);
+      display: flex; align-items: center; gap: 10px;
+    }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .card.is-live { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(62,181,255,0.28); }
+    .meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .badge {
+      font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+      padding: 2px 8px; border-radius: 999px; background: rgba(62,181,255,0.14); color: var(--accent);
+    }
+    .badge.live { background: rgba(245,166,66,0.18); color: var(--amber); }
+    .title { font-weight: 600; font-size: 0.94rem; }
+    .id-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.76rem; color: var(--muted); }
+    audio { width: 100%; height: 36px; margin-top: 2px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Stargate SG-1 · Sound Effects Audition Board</h1>
+      <a class="back" href="./">← Back to 3D Stargate</a>
+    </header>
+    <p class="intro">
+      Compare candidate sound effects generated across all four tools (ElevenLabs Sound Effects v2, TangoFlux, ACE-Step 1.5, and Freesound CC0 + Digital Signal Processing). Tell me the option IDs you prefer and I will wire them live!
+    </p>
+    <div id="sections">Loading sound options…</div>
+  </div>
+  <script>
+    const GROUPS = [
+      { key: 'chevron', title: '1. Chevron Lock — Stone Exaggerated Gun-Cocking', live: './audio/chevron_encode.mp3' },
+      { key: 'kawoosh', title: '2. Gate Activation (Kawoosh) — Episode-Reference Matched', live: './audio/kawoosh.mp3' },
+      { key: 'iris', title: '3. SGC Titanium Iris — Sheet Metal Sliding Against Sheet Metal', live: './audio/iris_close.mp3' },
+    ];
+    fetch('./audio/options/options_manifest.json')
+      .then((r) => r.json())
+      .then((items) => {
+        const root = document.getElementById('sections');
+        root.innerHTML = '';
+        for (const g of GROUPS) {
+          const sec = document.createElement('section');
+          const h2 = document.createElement('h2');
+          h2.textContent = g.title;
+          sec.appendChild(h2);
+          const grid = document.createElement('div');
+          grid.className = 'grid';
+
+          // Live active clip first
+          const liveCard = document.createElement('div');
+          liveCard.className = 'card is-live';
+          liveCard.innerHTML = `
+            <div class="meta"><span class="badge live">Currently Live</span></div>
+            <div class="title">Active In-App Clip</div>
+            <div class="id-tag">${g.live}</div>
+            <audio controls preload="metadata" src="${g.live}"></audio>
+          `;
+          grid.appendChild(liveCard);
+
+          for (const it of items.filter((x) => x.category === g.key)) {
+            const card = document.createElement('div');
+            card.className = 'card';
+            const dur = it.metrics?.duration_s ? `${it.metrics.duration_s}s` : '';
+            card.innerHTML = `
+              <div class="meta">
+                <span class="badge">${it.tool}</span>
+                <span class="id-tag">${dur}</span>
+              </div>
+              <div class="title">${it.label}</div>
+              <div class="id-tag">${it.id}</div>
+              <audio controls preload="metadata" src="./audio/${it.file}"></audio>
+            `;
+            grid.appendChild(card);
+          }
+          sec.appendChild(grid);
+          root.appendChild(sec);
+        }
+      })
+      .catch((err) => {
+        document.getElementById('sections').textContent = 'Failed to load options manifest: ' + err;
+      });
+  </script>
+</body>
+</html>

@@ -271,6 +271,50 @@ def main() -> int:
         m1, std1 = assert_non_blank_screenshot(s1)
         print(f"[PASS] 01_initial_dhd_desktop.png rendered (mean={m1:.1f}, std={std1:.1f})")
 
+        # 1B. First-activation frame-time budget assertion (verifies vfx.prewarm eliminated lazy shader compile stall!)
+        client.execute_js(
+            """
+            window.__rafDeltas = [];
+            window.__rafCapturing = true;
+            window.__rafPrev = performance.now();
+            function __trackRaf(now) {
+              if (!window.__rafCapturing) return;
+              window.__rafDeltas.push(now - window.__rafPrev);
+              window.__rafPrev = now;
+              requestAnimationFrame(__trackRaf);
+            }
+            requestAnimationFrame(__trackRaf);
+            window.__stargateApp.setSpeedMultiplier(10.0);
+            document.getElementById('btn-kawoosh').click();
+            """
+        )
+        # Verify rapid CHEVRON_CASCADE -> KAWOOSH transition while recording frame deltas!
+        saw_cascade = False
+        saw_first_kawoosh = False
+        deadline = time.time() + 10.0
+        while time.time() < deadline:
+            ph = client.execute_js("return window.__stargateApp.getState().phase;")
+            if ph == "CHEVRON_CASCADE":
+                saw_cascade = True
+            if ph == "KAWOOSH":
+                saw_first_kawoosh = True
+                time.sleep(0.35)
+                break
+            time.sleep(0.05)
+        deltas = client.execute_js("window.__rafCapturing = false; return window.__rafDeltas;")
+        assert saw_first_kawoosh, f"First #btn-kawoosh click never reached KAWOOSH (saw_cascade={saw_cascade})"
+        max_delta = max(deltas) if deltas else 0.0
+        # Software WebGL normal frame deltas are ~40-250ms; an un-prewarmed shader compile spikes >1500ms!
+        assert max_delta < 950.0, (
+            f"First wormhole activation stalled main thread (max rAF delta={max_delta:.1f}ms, samples={len(deltas)})"
+        )
+        print(
+            f"[PASS] First activation max rAF delta={max_delta:.1f}ms across {len(deltas)} frames "
+            f"(saw_cascade={saw_cascade}, zero shader-compile stall)"
+        )
+        client.execute_js("window.__stargateApp.closeOrAbort(); window.__stargateApp.setSpeedMultiplier(1.0);")
+        time.sleep(0.25)
+
         # 2. Real mouse-click raycast test on 3D DHD keys + central ruby dome!
         # Speed up animation slightly during automated test so full 7-chevron dial finishes promptly
         client.execute_js("window.__stargateApp.setSpeedMultiplier(2.6);")
@@ -357,29 +401,16 @@ def main() -> int:
                 blues.append(b)
         print(f"[PASS] 04_event_horizon_front.png verified 100% opaque blue/silver puddle (avg B={sum(blues)/len(blues):.1f})")
 
-        # Verify all ACE-Step audio clips in manifest.json are served cleanly with HTTP 200
-        audio_ok = client.execute_js(
-            """
-            const done = arguments[arguments.length - 1];
-            fetch('./audio/manifest.json').then(r => r.json()).then(async m => {
-              const results = [];
-              for (const [id, info] of Object.entries(m.clips || {})) {
-                const res = await fetch('./audio/' + info.file);
-                const buf = await res.arrayBuffer();
-                results.push({ id, ok: res.ok, bytes: buf.byteLength });
-              }
-              return results;
-            });
-            """
-        )
-        # Fallback synchronous check via urllib on local HTTP server
+        # Verify all audio clips in manifest.json + SFX audition options are served cleanly with HTTP 200
         import urllib.request
         m_data = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{http_port}/audio/manifest.json").read())
-        assert len(m_data.get("clips", {})) >= 11, f"Expected >=11 ACE-Step audio clips, got {m_data}"
+        assert len(m_data.get("clips", {})) >= 20, f"Expected >=20 audio clips, got {len(m_data.get('clips', {}))}"
         for cid, info in m_data["clips"].items():
             raw = urllib.request.urlopen(f"http://127.0.0.1:{http_port}/audio/{info['file']}").read()
             assert len(raw) > 2000, f"Audio clip {cid} too small ({len(raw)} bytes)"
-        print(f"[PASS] Verified all {len(m_data['clips'])} ACE-Step MP3 clips served cleanly via HTTP 200")
+        aud_html = urllib.request.urlopen(f"http://127.0.0.1:{http_port}/sfx-audition.html").read()
+        assert b"Sound Effects Audition Board" in aud_html
+        print(f"[PASS] Verified all {len(m_data['clips'])} MP3 clips & /sfx-audition.html served cleanly via HTTP 200")
 
         # 5. Ultrawide / short desktop viewport check (1600x600) — check HUD bounds for zero overlap
         client.set_viewport(1600, 600)
@@ -411,12 +442,21 @@ def main() -> int:
         assert_non_blank_screenshot(s6)
         print("[PASS] 06_mobile_390x844.png verified")
 
-        # 7. Test the Force Kawoosh button directly (can re-trigger vortex immediately for inspection)
+        # 7. Test the Force Kawoosh button directly (rapid ~2.7s chevron cascade -> KAWOOSH!)
+        client.execute_js("window.__stargateApp.setSpeedMultiplier(10.0);")
         client.execute_js("document.getElementById('btn-kawoosh').click();")
-        time.sleep(0.35)
         st_forced = client.execute_js("return window.__stargateApp.getState();")
-        assert st_forced["phase"] == "KAWOOSH", f"Expected KAWOOSH after clicking Kawoosh button, got {st_forced}"
-        print("[PASS] Clicking Kawoosh button immediately triggered unstable vortex")
+        assert st_forced["phase"] in ("CHEVRON_CASCADE", "KAWOOSH"), (
+            f"Expected CHEVRON_CASCADE or KAWOOSH after clicking Kawoosh button, got {st_forced}"
+        )
+        deadline = time.time() + 6.0
+        while time.time() < deadline:
+            st_forced = client.execute_js("return window.__stargateApp.getState();")
+            if st_forced["phase"] == "KAWOOSH":
+                break
+            time.sleep(0.06)
+        assert st_forced["phase"] == "KAWOOSH", f"Expected KAWOOSH after rapid chevron cascade, got {st_forced}"
+        print("[PASS] Clicking Kawoosh button ran rapid chevron cascade -> unstable vortex")
 
         # 8. Shutdown / abort wormhole and verify return to IDLE
         client.execute_js("window.__stargateApp.setSpeedMultiplier(2.0);")
@@ -472,7 +512,13 @@ def main() -> int:
         s_iris = SHOT_DIR / "12_env_sgc_iris_closed.png"
         client.screenshot(s_iris)
         assert_non_blank_screenshot(s_iris)
-        print(f"[PASS] 12_env_sgc_iris_closed.png verified 20-blade Titanium Iris sealed cleanly (progress={iris_p:.2f})")
+        # Also capture Vortex Side angle to visually confirm recessed Iris never clips Stargate ring/glyphs!
+        client.execute_js("window.__stargateApp.setCameraPreset('side');")
+        time.sleep(0.35)
+        s_iris_side = SHOT_DIR / "12b_env_sgc_iris_side.png"
+        client.screenshot(s_iris_side)
+        assert_non_blank_screenshot(s_iris_side)
+        print(f"[PASS] 12_env_sgc_iris_closed.png & 12b_env_sgc_iris_side.png verified recessed Iris (progress={iris_p:.2f})")
         client.execute_js("window.__stargateApp.setIrisClosed(false);")
         client.execute_js("window.__stargateApp.closeOrAbort();")
         client.execute_js("window.__stargateApp.setSpeedMultiplier(1.0);")
@@ -483,22 +529,23 @@ def main() -> int:
         assert client.execute_js("return document.getElementById('btn-iris').hidden === true;") is True
         print("[PASS] Cleanly switched back to snowy-forest (Iris hidden off-world)")
 
-        # 10. Verify BOTH Sculpted Holiday Incoming-Wormhole Easter Eggs (Cat + Santa, pausing on pad!)
+        # 10. Verify ALL 3 Sculpted Holiday Incoming-Wormhole Easter Eggs (Cat, Santa, Goa'uld Santa!)
         client.execute_js("window.__stargateApp.setCameraPreset('front');")
         for kind, shot_name in [
             ("cat", "13_easter_egg_cat.png"),
             ("santa", "14_easter_egg_santa.png"),
+            ("goauld-santa", "15_easter_egg_goauld_santa.png"),
         ]:
-            client.execute_js("window.__stargateApp.setSpeedMultiplier(8.0);")
+            client.execute_js("window.__stargateApp.setSpeedMultiplier(10.0);")
             client.execute_js("window.__stargateApp.triggerEasterEgg(arguments[0]);", [kind])
-            deadline = time.time() + 12.0
+            deadline = time.time() + 14.0
             while time.time() < deadline:
                 if client.execute_js("return window.__stargateApp.getState().phase;") == "ACTIVE":
                     break
                 time.sleep(0.08)
-            # Let visitor walk straight out of the Event Horizon onto the Stargate pad & pause (u ~ 0.30 -> ~3.1s sim time)
-            client.execute_js("window.__stargateApp.setSpeedMultiplier(2.8);")
-            time.sleep(1.15)
+            # Let visitor walk straight out of the Event Horizon onto the Stargate pad & pause (u ~ 0.32)
+            client.execute_js("window.__stargateApp.setSpeedMultiplier(3.0);")
+            time.sleep(1.18)
             ep = SHOT_DIR / shot_name
             client.screenshot(ep)
             me, se = assert_non_blank_screenshot(ep)

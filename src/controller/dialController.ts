@@ -4,6 +4,7 @@ export type GatePhase =
   | 'IDLE'
   | 'DIALING_SPIN'
   | 'CHEVRON_LOCKING'
+  | 'CHEVRON_CASCADE'
   | 'KAWOOSH'
   | 'ACTIVE'
   | 'SHUTTING_DOWN'
@@ -98,12 +99,14 @@ export class DialController {
   private spinDuration = 1.6;
   private spinElapsed = 0;
 
-  // Lock / Kawoosh / Shutdown / Abort timers
+  // Lock / Cascade / Kawoosh / Shutdown / Abort timers
   private phaseElapsed = 0;
   private lockingChevronNum = 0;
   private lockSoundFired = false;
   private latchFired = false;
   private humStarted = false;
+  private cascadeLitCount = 0;
+  private cascadeIncomingLabel: string | null = null;
 
   // Auto-dial preset sequence
   private autoDialQueue: number[] = [];
@@ -134,6 +137,7 @@ export class DialController {
    */
   public pressDhdGlyph(glyphId: number, keyIndex: number, isInnerRing: boolean): boolean {
     if (
+      this.phase === 'CHEVRON_CASCADE' ||
       this.phase === 'KAWOOSH' ||
       this.phase === 'ACTIVE' ||
       this.phase === 'SHUTTING_DOWN' ||
@@ -187,7 +191,12 @@ export class DialController {
       return;
     }
 
-    if (this.phase === 'KAWOOSH' || this.phase === 'SHUTTING_DOWN' || this.phase === 'ABORTING') {
+    if (
+      this.phase === 'CHEVRON_CASCADE' ||
+      this.phase === 'KAWOOSH' ||
+      this.phase === 'SHUTTING_DOWN' ||
+      this.phase === 'ABORTING'
+    ) {
       return;
     }
 
@@ -236,8 +245,8 @@ export class DialController {
   }
 
   /**
-   * Immediately locks all 7 chevrons and triggers the unstable vortex ("kawoosh")
-   * from any state so users can inspect the vortex repeatedly without waiting for a full dial.
+   * Rapidly flashes/locks all 7 chevrons (~2.7s cascade) and then erupts into the unstable
+   * vortex ("kawoosh") so users can inspect gate activation without waiting for a full spin dial.
    */
   public forceKawoosh(address?: GateAddress): void {
     this.resetImmediate();
@@ -248,18 +257,18 @@ export class DialController {
         this.hooks.setDhdKeyPressed(gId, true);
       }
     }
-    this.lockedCount = 7;
     this.hooks.setDhdDomeState(true, 1.0);
-    this.hooks.setTopChevronClamp(1);
-    for (let c = 1; c <= 6; c++) {
-      this.hooks.setDialChevronGlow(c, 1.0);
-    }
-    this.hooks.setDialChevronGlow(7, 1.35);
-    this.beginKawoosh();
+    this.lockedCount = 0;
+    this.cascadeLitCount = 0;
+    this.cascadeIncomingLabel = null;
+    this.phase = 'CHEVRON_CASCADE';
+    this.phaseElapsed = 0;
+    this.statusMessage = 'Powering chevrons for rapid activation…';
+    this.emitState();
   }
 
   /**
-   * Triggers an unscheduled off-world incoming connection (used by holiday Easter eggs).
+   * Triggers an unscheduled off-world incoming connection (rapid ~2.7s 7-chevron flash cascade -> kawoosh).
    */
   public triggerIncomingConnection(originLabel: string): void {
     this.resetImmediate();
@@ -267,18 +276,12 @@ export class DialController {
     for (const gId of coords) {
       this.dialedGlyphs.push(gId);
     }
-    this.lockedCount = 7;
+    this.lockedCount = 0;
+    this.cascadeLitCount = 0;
+    this.cascadeIncomingLabel = originLabel;
     this.activeDestination = originLabel;
-    this.hooks.setTopChevronClamp(1);
-    for (let c = 1; c <= 6; c++) {
-      this.hooks.setDialChevronGlow(c, 1.0);
-    }
-    this.hooks.setDialChevronGlow(7, 1.35);
-    this.phase = 'KAWOOSH';
+    this.phase = 'CHEVRON_CASCADE';
     this.phaseElapsed = 0;
-    this.humStarted = false;
-    this.hooks.triggerKawoosh();
-    this.hooks.playKawoosh();
     this.statusMessage = `Unscheduled off-world activation! ${originLabel}`;
     this.emitState();
   }
@@ -298,7 +301,7 @@ export class DialController {
   public abortOrClose(): void {
     if (this.phase === 'ACTIVE') {
       this.shutdownWormhole();
-    } else if (this.phase === 'KAWOOSH') {
+    } else if (this.phase === 'KAWOOSH' || this.phase === 'CHEVRON_CASCADE') {
       this.resetImmediate();
     } else if (this.phase !== 'IDLE' || this.dialedGlyphs.length > 0) {
       this.abortDial('Dialing sequence aborted.');
@@ -331,6 +334,8 @@ export class DialController {
     this.activeDestination = null;
     this.phase = 'IDLE';
     this.phaseElapsed = 0;
+    this.cascadeLitCount = 0;
+    this.cascadeIncomingLabel = null;
     this.hooks.stopRingSpin();
     this.hooks.stopEventHorizonHum();
     this.hooks.extinguishAllChevrons();
@@ -477,6 +482,66 @@ export class DialController {
             this.beginKawoosh();
           } else {
             this.startNextQueuedSpin();
+          }
+        }
+        break;
+      }
+
+      case 'CHEVRON_CASCADE': {
+        this.phaseElapsed += dt;
+        const stepSec = 0.34; // 7 chevrons * 0.34s = 2.38s + 0.32s surge = 2.70s total (~3s)
+        const totalDur = 2.70;
+        const targetCount = Math.min(7, Math.floor(this.phaseElapsed / stepSec) + 1);
+
+        while (this.cascadeLitCount < targetCount) {
+          this.cascadeLitCount += 1;
+          const c = this.cascadeLitCount;
+          const isSeventh = c === 7;
+          this.lockedCount = c;
+          // Bright crisp activation flash on each chevron as it snaps online
+          this.hooks.setDialChevronGlow(c, isSeventh ? 1.55 : 1.45);
+          if (isSeventh) {
+            this.hooks.setTopChevronClamp(1);
+          } else {
+            this.hooks.setTopChevronFlash(1.1);
+          }
+          this.hooks.playChevronLock(isSeventh);
+          this.statusMessage = this.cascadeIncomingLabel
+            ? `Incoming wormhole! Chevron ${c} locked — ${this.cascadeIncomingLabel}`
+            : isSeventh
+              ? 'Chevron 7 LOCKED! Unstable vortex incoming…'
+              : `Chevron ${c} encoded…`;
+          this.emitState();
+        }
+
+        // Smoothly settle each flashed chevron down to its steady active glow
+        for (let c = 1; c <= this.cascadeLitCount; c++) {
+          const age = this.phaseElapsed - (c - 1) * stepSec;
+          const base = c === 7 ? 1.35 : 1.0;
+          const flashExtra = Math.max(0, 1 - age / 0.24) * 0.45;
+          this.hooks.setDialChevronGlow(c, base + flashExtra);
+        }
+        if (this.cascadeLitCount < 7) {
+          const curAge = this.phaseElapsed - (this.cascadeLitCount - 1) * stepSec;
+          this.hooks.setTopChevronFlash(curAge < 0.16 ? 1.0 : 0);
+        } else {
+          this.hooks.setTopChevronFlash(0);
+        }
+
+        if (this.phaseElapsed >= totalDur) {
+          const incomingLabel = this.cascadeIncomingLabel;
+          this.cascadeIncomingLabel = null;
+          if (incomingLabel) {
+            this.activeDestination = incomingLabel;
+            this.phase = 'KAWOOSH';
+            this.phaseElapsed = 0;
+            this.humStarted = false;
+            this.hooks.triggerKawoosh();
+            this.hooks.playKawoosh();
+            this.statusMessage = `Unscheduled off-world activation! ${incomingLabel}`;
+            this.emitState();
+          } else {
+            this.beginKawoosh();
           }
         }
         break;

@@ -193,24 +193,38 @@ describe('DialController end-to-end dialing lifecycle', () => {
     expect(ctrl.getSnapshot().dialedGlyphs).toHaveLength(0);
   });
 
-  // Verifies forceKawoosh immediately locks all 7 chevrons, enters KAWOOSH, and settles into ACTIVE.
-  it('immediately triggers kawoosh from idle or active state for direct inspection', () => {
+  // Verifies forceKawoosh runs the rapid ~2.7s 7-chevron flash cascade, enters KAWOOSH, and settles into ACTIVE.
+  it('rapidly flashes all 7 chevrons (~2.7s) before kawoosh from idle or active state', () => {
     const { hooks } = createMockHooks();
     const ctrl = new DialController(hooks);
     const chulak = CANONICAL_ADDRESSES[1];
 
     ctrl.forceKawoosh(chulak);
+    expect(ctrl.getSnapshot().phase).toBe('CHEVRON_CASCADE');
+    expect(ctrl.getSnapshot().lockedCount).toBe(0);
+
+    // Mid-cascade (~1.2s): partial chevrons flashing sequentially
+    advance(ctrl, 1.2);
+    expect(ctrl.getSnapshot().phase).toBe('CHEVRON_CASCADE');
+    expect(ctrl.getSnapshot().lockedCount).toBeGreaterThanOrEqual(3);
+    expect(ctrl.getSnapshot().lockedCount).toBeLessThan(7);
+
+    // Finish cascade (~2.7s total) -> immediately enters KAWOOSH with all 7 locked!
+    advance(ctrl, 1.6);
     expect(ctrl.getSnapshot().phase).toBe('KAWOOSH');
     expect(ctrl.getSnapshot().lockedCount).toBe(7);
     expect(ctrl.getSnapshot().activeDestination).toBe('Chulak');
+    expect(hooks.playChevronLock).toHaveBeenCalledTimes(7);
     expect(hooks.triggerKawoosh).toHaveBeenCalledTimes(1);
     expect(hooks.playKawoosh).toHaveBeenCalledTimes(1);
 
     advance(ctrl, 3.6);
     expect(ctrl.getSnapshot().phase).toBe('ACTIVE');
 
-    // Re-triggering while active cleanly restarts the kawoosh
+    // Re-triggering while active cleanly restarts the cascade + kawoosh
     ctrl.forceKawoosh(chulak);
+    expect(ctrl.getSnapshot().phase).toBe('CHEVRON_CASCADE');
+    advance(ctrl, 2.8);
     expect(ctrl.getSnapshot().phase).toBe('KAWOOSH');
     expect(hooks.triggerKawoosh).toHaveBeenCalledTimes(2);
   });

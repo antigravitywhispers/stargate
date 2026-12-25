@@ -221,9 +221,13 @@ function bootstrap(): void {
     } else if (snap.phase === 'KAWOOSH') {
       statusBadge.classList.add('status-active');
       statusBadge.textContent = 'KAWOOSH';
-    } else if (snap.phase === 'DIALING_SPIN' || snap.phase === 'CHEVRON_LOCKING') {
+    } else if (
+      snap.phase === 'DIALING_SPIN' ||
+      snap.phase === 'CHEVRON_LOCKING' ||
+      snap.phase === 'CHEVRON_CASCADE'
+    ) {
       statusBadge.classList.add('status-dialing');
-      statusBadge.textContent = `CHEVRON ${Math.min(7, snap.lockedCount + 1)}`;
+      statusBadge.textContent = `CHEVRON ${Math.min(7, Math.max(1, snap.lockedCount + (snap.phase === 'CHEVRON_CASCADE' ? 0 : 1)))}`;
     } else if (snap.phase === 'SHUTTING_DOWN' || snap.phase === 'ABORTING') {
       statusBadge.classList.add('status-error');
       statusBadge.textContent = snap.phase === 'SHUTTING_DOWN' ? 'CLOSING' : 'ABORTING';
@@ -296,6 +300,8 @@ function bootstrap(): void {
     closeWormhole: () => dialController.abortOrClose(),
     playCatMeow: () => audio.playCatMeow(),
     playSantaHoHoHo: () => audio.playSantaHoHoHo(),
+    playGoauldJaffaKree: () => audio.playGoauldJaffaKree(),
+    getCameraPosition: () => camera.position,
     sampleGroundHeight: (x, z) => activeEnv.sampleGroundHeight(x, z),
   });
   scene.add(easterEggs.group);
@@ -610,14 +616,7 @@ function bootstrap(): void {
   };
 
   const animate = (now: number): void => {
-    // Render first frame immediately for snappy time-to-first-paint, then pre-warm hidden VFX shaders
-  // right away so the very first wormhole activation has ZERO GLSL compilation hitch!
-  renderer.render(scene, camera);
-  window.setTimeout(() => {
-    vfx.prewarm(renderer, scene, camera);
-  }, 60);
-
-  requestAnimationFrame(animate);
+    requestAnimationFrame(animate);
     const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
     const dt = rawDt * speedMultiplier;

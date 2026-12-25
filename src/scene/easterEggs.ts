@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
-export type EasterEggVisitorKind = 'cat' | 'santa';
+export type EasterEggVisitorKind = 'cat' | 'santa' | 'goauld-santa';
 
-const ALL_VISITOR_KINDS: readonly EasterEggVisitorKind[] = ['cat', 'santa'];
+const ALL_VISITOR_KINDS: readonly EasterEggVisitorKind[] = ['cat', 'santa', 'goauld-santa'];
 
 interface VisitorRig {
   root: THREE.Group;
@@ -12,6 +12,9 @@ interface VisitorRig {
   arms?: THREE.Object3D;
   hatPom?: THREE.Object3D;
   hatPomBaseY?: number;
+  goauldEyeMaterials?: THREE.MeshStandardMaterial[];
+  goauldGlowSprites?: THREE.Sprite[];
+  goauldEyeLight?: THREE.PointLight;
   walkSpeed: number;
   baseYOffset: number;
 }
@@ -26,7 +29,163 @@ export interface EasterEggHooks {
   closeWormhole: () => void;
   playCatMeow: () => void;
   playSantaHoHoHo: () => void;
+  playGoauldJaffaKree: () => void;
+  getCameraPosition: () => THREE.Vector3;
   sampleGroundHeight: (x: number, z: number) => number;
+}
+
+/**
+ * Pure walk-path trajectory evaluator for all incoming-wormhole Easter egg visitors.
+ * Exported so automated unit invariant tests can sweep u in [0, 1] and guarantee
+ * zero clipping into the off-world stone dais/threshold or SGC Bunker embarkation ramp.
+ */
+export function computeEasterEggWalkPosition(
+  u: number,
+  isBunker: boolean,
+  exitSide: number,
+  sampleGroundHeight: (x: number, z: number) => number,
+): { x: number; y: number; z: number } {
+  let x = 0;
+  let z = 0;
+
+  if (u < 0.24) {
+    // Walk full-size straight OUT OF the Event Horizon (z = -1.05 behind clipping plane -> z = 2.65 on the Stargate pad!)
+    const k = u / 0.24;
+    x = 0;
+    z = THREE.MathUtils.lerp(-1.05, 2.65, k);
+  } else if (u < 0.41) {
+    // Pause right on the Stargate pad to meow / say "Ho ho ho!" / flash Goa'uld eyes & command "JAFFA, KREE!"
+    x = 0;
+    z = 2.65;
+  } else if (u < 0.58) {
+    // Walk cleanly forward off the circular stone dais / down the SGC ramp to z = 5.25
+    const k = (u - 0.41) / 0.17;
+    x = 0;
+    z = THREE.MathUtils.lerp(2.65, 5.25, k);
+  } else {
+    // Curve smoothly around the DHD (at z=7.65, x=0) and stroll away
+    const k = (u - 0.58) / 0.42;
+    const side = exitSide;
+    if (isBunker) {
+      x = side * THREE.MathUtils.smoothstep(k, 0, 1) * 9.6;
+      z = 5.25 + Math.sin(k * Math.PI * 0.65) * 1.25;
+    } else {
+      x = side * Math.pow(k, 1.15) * 15.5;
+      z = 5.25 + k * 6.0;
+    }
+  }
+
+  const groundY = sampleGroundHeight(x, z);
+  let y = groundY;
+
+  if (isBunker) {
+    // SGC Bunker: steel threshold deck at y = 0.70 (z <= 0.95) sloping down steel ramp to floor (z = 5.65)
+    if (Math.abs(x) < 1.35 && z >= -1.5 && z <= 5.75) {
+      const rampH =
+        z <= 0.95
+          ? 0.70
+          : THREE.MathUtils.lerp(0.70, 0.04, THREE.MathUtils.clamp((z - 0.95) / 4.7, 0, 1));
+      y = Math.max(groundY, rampH);
+    }
+  } else {
+    // Off-world stone pedestal: threshold at y = 0.63 (z <= 1.12), circular stone dais top at y = 0.545
+    // out to r = 3.88m, stepping smoothly down the beveled dais rim (r in [3.88, 4.45])!
+    const rGate = Math.hypot(x, z);
+    if (Math.abs(x) < 1.95 && z >= -1.5 && z <= 1.12) {
+      y = Math.max(groundY, 0.63);
+    } else if (rGate <= 3.88) {
+      y = Math.max(groundY, 0.545);
+    } else if (rGate < 4.45) {
+      const rimT = THREE.MathUtils.smoothstep(rGate, 3.88, 4.45);
+      y = Math.max(groundY, THREE.MathUtils.lerp(0.545, groundY, rimT));
+    }
+  }
+  return { x, y, z };
+}
+
+/**
+ * Lofts a single seamless, smoothly tapering curved velvet cone along a CatmullRomCurve3
+ * so Santa's and the Cat's drooping hats have zero cylinder-joint notches or cut seams!
+ */
+function createTaperedCurvedHatGeometry(
+  pts: THREE.Vector3[],
+  rStart: number,
+  rEnd: number,
+  tubularSegs = 28,
+  radialSegs = 20,
+): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const frames = curve.computeFrenetFrames(tubularSegs, false);
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= tubularSegs; i++) {
+    const t = i / tubularSegs;
+    const center = curve.getPointAt(t);
+    // Gentle organic droop taper (slightly fuller near base, smooth point into pom-pom)
+    const radius = THREE.MathUtils.lerp(rStart, rEnd, Math.pow(t, 0.88));
+    const N = frames.normals[i];
+    const B = frames.binormals[i];
+    for (let j = 0; j <= radialSegs; j++) {
+      const a = (j / radialSegs) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      positions.push(
+        center.x + radius * (ca * N.x + sa * B.x),
+        center.y + radius * (ca * N.y + sa * B.y),
+        center.z + radius * (ca * N.z + sa * B.z),
+      );
+    }
+  }
+
+  const ringStride = radialSegs + 1;
+  for (let i = 0; i < tubularSegs; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const a = i * ringStride + j;
+      const b = (i + 1) * ringStride + j;
+      const c = (i + 1) * ringStride + (j + 1);
+      const d = i * ringStride + (j + 1);
+      indices.push(a, b, d);
+      indices.push(b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createGoauldGlowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const cv = document.createElement('canvas');
+  cv.width = size;
+  cv.height = size;
+  const ctx = cv.getContext('2d')!;
+  const c = size * 0.5;
+  // Crisp SG-1 Goa'uld golden-white eye flare with iconic subtle horizontal lens streak!
+  const g = ctx.createRadialGradient(c, c, 0, c, c, c * 0.82);
+  g.addColorStop(0.0, 'rgba(255, 255, 240, 1.0)');
+  g.addColorStop(0.22, 'rgba(255, 224, 72, 0.98)');
+  g.addColorStop(0.48, 'rgba(255, 148, 0, 0.55)');
+  g.addColorStop(1.0, 'rgba(255, 110, 0, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+
+  // Iconic horizontal Goa'uld eye-flash glint streak
+  const h = ctx.createLinearGradient(0, c, size, c);
+  h.addColorStop(0.0, 'rgba(255, 180, 30, 0.0)');
+  h.addColorStop(0.32, 'rgba(255, 225, 95, 0.68)');
+  h.addColorStop(0.5, 'rgba(255, 255, 245, 0.98)');
+  h.addColorStop(0.68, 'rgba(255, 225, 95, 0.68)');
+  h.addColorStop(1.0, 'rgba(255, 180, 30, 0.0)');
+  ctx.fillStyle = h;
+  ctx.fillRect(0, c - 7, size, 14);
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 /**
@@ -111,7 +270,9 @@ export class HolidayEasterEggManager {
     const label =
       chosen === 'cat'
         ? 'Incoming Wormhole (Holiday Cat!)'
-        : 'Incoming Wormhole (North Pole!)';
+        : chosen === 'goauld-santa'
+          ? 'Incoming Wormhole (System Lord Claus!)'
+          : 'Incoming Wormhole (North Pole!)';
     this.hooks.triggerIncomingWormhole(label);
     return chosen;
   }
@@ -134,8 +295,8 @@ export class HolidayEasterEggManager {
     this.stateElapsed += dt;
 
     if (this.state === 'WAIT_FOR_HORIZON') {
-      // Wait for kawoosh to settle into the active Event Horizon (~3.45s), then emerge!
-      if (this.hooks.isGateActive() || this.stateElapsed >= 3.6) {
+      // Wait for rapid chevron cascade (~2.7s) + kawoosh (~3.45s) to settle into active Event Horizon, then emerge!
+      if (this.hooks.isGateActive() || this.stateElapsed >= 7.2) {
         this.spawnVisitor(this.activeKind ?? 'cat');
         this.state = 'WALKING';
         this.stateElapsed = 0;
@@ -148,17 +309,19 @@ export class HolidayEasterEggManager {
       const u = Math.min(1, t / this.walkDuration);
 
       const isCat = this.activeKind === 'cat';
+      const isGoauld = this.activeKind === 'goauld-santa';
       const isBunker = this.hooks.isSgcBunker();
 
-      // Pause on the Stargate pad (u in [0.24, 0.39]) and play meow / "Ho ho ho!"
+      // Pause on the Stargate pad (u in [0.24, 0.41]) and play meow / "Ho ho ho!" / "JAFFA, KREE!"
       if (!this.greetingPlayed && u >= 0.25) {
         this.greetingPlayed = true;
         if (isCat) this.hooks.playCatMeow();
+        else if (isGoauld) this.hooks.playGoauldJaffaKree();
         else this.hooks.playSantaHoHoHo();
       }
 
       // Trigger Stargate shutdown right as the visitor finishes their pad pause & starts walking away!
-      if (!this.gateCloseTriggered && u >= 0.41) {
+      if (!this.gateCloseTriggered && u >= 0.43) {
         this.gateCloseTriggered = true;
         if (this.hooks.isGateActive()) {
           this.hooks.closeWormhole();
@@ -176,12 +339,20 @@ export class HolidayEasterEggManager {
       const moving = Math.hypot(dx, dz) > 0.002;
       if (moving) {
         rig.root.rotation.y = Math.atan2(dx, dz);
+      } else if (isGoauld) {
+        // Goa'uld Santa turns his body directly toward the live camera!
+        const camPos = this.hooks.getCameraPosition();
+        const toCamYaw = Math.atan2(camPos.x - pos.x, camPos.z - pos.z);
+        let diff = toCamYaw - rig.root.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        rig.root.rotation.y += diff * Math.min(1, dt * 7.5);
       } else {
         // On the pad pause, face slightly toward the front camera while meowing / laughing!
         rig.root.rotation.y = THREE.MathUtils.lerp(rig.root.rotation.y, -0.22, Math.min(1, dt * 5));
       }
 
-      // Animate walking cycle, tail wag, and jolly greeting nod
+      // Animate walking cycle, tail wag, jolly greeting nod, and Goa'uld eye-glow flare!
       const cycle = elapsed * rig.walkSpeed * (moving ? 1.0 : 0.22);
       const stride = moving ? (isCat ? 0.52 : 0.48) : 0.02;
       for (let i = 0; i < rig.legs.length; i++) {
@@ -196,9 +367,43 @@ export class HolidayEasterEggManager {
         rig.tail.rotation.x = 0.28 + Math.sin(elapsed * 2.4) * 0.10;
       }
       if (rig.head) {
-        rig.head.rotation.y = moving ? Math.sin(elapsed * 2.2) * 0.10 : Math.sin(elapsed * 3.8) * 0.22;
-        // Cute upward chin tilt during meow / jovial laugh nod during "Ho ho ho!"
-        rig.head.rotation.x = moving ? 0 : isCat ? -0.14 + Math.sin(elapsed * 5.5) * 0.08 : Math.sin(elapsed * 9.0) * 0.12;
+        if (!moving && isGoauld) {
+          // Lock head gaze straight onto the live camera lens (pitch + fine yaw)
+          const camPos = this.hooks.getCameraPosition();
+          const headWorldY = pos.y + 1.56;
+          const horizDist = Math.max(0.4, Math.hypot(camPos.x - pos.x, camPos.z - pos.z));
+          const pitchToCam = THREE.MathUtils.clamp(-Math.atan2(camPos.y - headWorldY, horizDist), -0.45, 0.38);
+          rig.head.rotation.y = THREE.MathUtils.lerp(rig.head.rotation.y, 0, Math.min(1, dt * 8));
+          rig.head.rotation.x = THREE.MathUtils.lerp(rig.head.rotation.x, pitchToCam, Math.min(1, dt * 8));
+        } else {
+          rig.head.rotation.y = moving ? Math.sin(elapsed * 2.2) * 0.10 : Math.sin(elapsed * 3.8) * 0.22;
+          // Cute upward chin tilt during meow / jovial laugh nod during "Ho ho ho!"
+          rig.head.rotation.x = moving ? 0 : isCat ? -0.14 + Math.sin(elapsed * 5.5) * 0.08 : Math.sin(elapsed * 9.0) * 0.12;
+        }
+      }
+      // Classic SG-1 Goa'uld golden-white eye flare during pad pause ("JAFFA, KREE!")
+      if (isGoauld && rig.goauldEyeMaterials && rig.goauldGlowSprites && rig.goauldEyeLight) {
+        // Dramatic bright double-surge glow during u in [0.24, 0.43]
+        const flareIn = THREE.MathUtils.smoothstep(u, 0.235, 0.275);
+        const flareOut = 1.0 - THREE.MathUtils.smoothstep(u, 0.385, 0.44);
+        const surge = 0.85 + 0.25 * Math.sin((u - 0.24) * 58.0);
+        const glow = THREE.MathUtils.clamp(flareIn * flareOut * surge, 0, 1.25);
+        for (const em of rig.goauldEyeMaterials) {
+          em.emissiveIntensity = glow * 3.8;
+          em.color.setRGB(
+            THREE.MathUtils.lerp(0.08, 1.0, Math.min(1, glow)),
+            THREE.MathUtils.lerp(0.13, 0.86, Math.min(1, glow)),
+            THREE.MathUtils.lerp(0.20, 0.25, Math.min(1, glow)),
+          );
+        }
+        for (const sp of rig.goauldGlowSprites) {
+          sp.visible = glow > 0.03;
+          const sc = 0.075 + glow * 0.14;
+          sp.scale.set(sc * 1.35, sc * 0.95, 1);
+          (sp.material as THREE.SpriteMaterial).opacity = Math.min(1, glow * 0.98);
+        }
+        // Subtle warm golden rim light without washing out face/beard contrast
+        rig.goauldEyeLight.intensity = glow * 0.55;
       }
       if (rig.arms) {
         rig.arms.rotation.x = moving ? Math.sin(cycle) * 0.07 : Math.sin(elapsed * 8.0) * 0.06;
@@ -221,71 +426,19 @@ export class HolidayEasterEggManager {
   }
 
   private evaluateWalkPosition(u: number, isBunker: boolean): { x: number; y: number; z: number } {
-    let x = 0;
-    let z = 0;
-
-    if (u < 0.24) {
-      // Walk full-size straight OUT OF the Event Horizon (z = -1.05 behind clipping plane -> z = 2.65 on the Stargate pad!)
-      const k = u / 0.24;
-      x = 0;
-      z = THREE.MathUtils.lerp(-1.05, 2.65, k);
-    } else if (u < 0.39) {
-      // Pause right on the Stargate pad to meow or say "Ho ho ho!"
-      x = 0;
-      z = 2.65;
-    } else if (u < 0.56) {
-      // Walk cleanly forward off the circular stone dais / down the SGC ramp to z = 5.25
-      const k = (u - 0.39) / 0.17;
-      x = 0;
-      z = THREE.MathUtils.lerp(2.65, 5.25, k);
-    } else {
-      // Curve smoothly around the DHD (at z=7.65, x=0) and stroll away
-      const k = (u - 0.56) / 0.44;
-      const side = this.exitSide;
-      if (isBunker) {
-        x = side * THREE.MathUtils.smoothstep(k, 0, 1) * 9.6;
-        z = 5.25 + Math.sin(k * Math.PI * 0.65) * 1.25;
-      } else {
-        x = side * Math.pow(k, 1.15) * 15.5;
-        z = 5.25 + k * 6.0;
-      }
-    }
-
-    const groundY = this.hooks.sampleGroundHeight(x, z);
-    let y = groundY;
-
-    if (isBunker) {
-      // SGC Bunker: steel threshold deck at y = 0.70 (z <= 0.95) sloping down steel ramp to floor (z = 5.65)
-      if (Math.abs(x) < 1.35 && z >= -1.5 && z <= 5.75) {
-        const rampH =
-          z <= 0.95
-            ? 0.70
-            : THREE.MathUtils.lerp(0.70, 0.04, THREE.MathUtils.clamp((z - 0.95) / 4.7, 0, 1));
-        y = Math.max(groundY, rampH);
-      }
-    } else {
-      // Off-world stone pedestal: threshold at y = 0.63 (z <= 1.12), circular stone dais top at y = 0.545
-      // out to r = 3.88m, stepping smoothly down the beveled dais rim (r in [3.88, 4.45])!
-      const rGate = Math.hypot(x, z);
-      if (Math.abs(x) < 1.95 && z >= -1.5 && z <= 1.12) {
-        y = Math.max(groundY, 0.63);
-      } else if (rGate <= 3.88) {
-        y = Math.max(groundY, 0.545);
-      } else if (rGate < 4.45) {
-        const rimT = THREE.MathUtils.smoothstep(rGate, 3.88, 4.45);
-        y = Math.max(groundY, THREE.MathUtils.lerp(0.545, groundY, rimT));
-      }
-    }
-    return { x, y, z };
+    return computeEasterEggWalkPosition(u, isBunker, this.exitSide, this.hooks.sampleGroundHeight);
   }
 
   private spawnVisitor(kind: EasterEggVisitorKind): void {
     if (this.activeRig) this.disposeRig(this.activeRig);
     if (kind === 'cat') {
       this.activeRig = this.buildChristmasCatHiRes();
-      this.walkDuration = 10.4;
+      this.walkDuration = 10.6;
+    } else if (kind === 'goauld-santa') {
+      this.activeRig = this.buildSantaWithPresentHiRes(true);
+      this.walkDuration = 11.8;
     } else {
-      this.activeRig = this.buildSantaWithPresentHiRes();
+      this.activeRig = this.buildSantaWithPresentHiRes(false);
       this.walkDuration = 11.4;
     }
 
@@ -461,29 +614,23 @@ export class HolidayEasterEggManager {
       hatGroup.add(puff);
     }
 
-    // Softly drooping curved red velvet hat crown built along a smooth spline
+    // Smoothly tapering single-mesh curved red velvet hat crown (zero notched cylinder joints!)
     const hatPts = [
-      new THREE.Vector3(0.0, 0.01, 0.0),
+      new THREE.Vector3(0.0, 0.0, 0.0),
       new THREE.Vector3(0.02, 0.13, -0.01),
       new THREE.Vector3(0.08, 0.25, -0.03),
       new THREE.Vector3(0.17, 0.30, -0.05),
-      new THREE.Vector3(0.22, 0.26, -0.06),
+      new THREE.Vector3(0.22, 0.25, -0.06),
     ];
-    for (let i = 0; i < hatPts.length - 1; i++) {
-      const p0 = hatPts[i];
-      const p1 = hatPts[i + 1];
-      const r0 = THREE.MathUtils.lerp(0.138, 0.028, i / (hatPts.length - 1));
-      const r1 = THREE.MathUtils.lerp(0.138, 0.028, (i + 1) / (hatPts.length - 1));
-      const segLen = p0.distanceTo(p1);
-      const seg = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, segLen + 0.02, 18), velvetRedMat);
-      seg.position.copy(p0).lerp(p1, 0.5);
-      seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p1.clone().sub(p0).normalize());
-      seg.castShadow = true;
-      hatGroup.add(seg);
-    }
+    const catHatMesh = new THREE.Mesh(
+      createTaperedCurvedHatGeometry(hatPts, 0.14, 0.025, 24, 18),
+      velvetRedMat,
+    );
+    catHatMesh.castShadow = true;
+    hatGroup.add(catHatMesh);
 
     const hatPom = new THREE.Mesh(new THREE.SphereGeometry(0.058, 16, 14), plushWhiteMat);
-    hatPom.position.set(0.23, 0.24, -0.065);
+    hatPom.position.set(0.225, 0.24, -0.062);
     hatGroup.add(hatPom);
 
     // 4 Articulated Sculpted Legs with rounded feline paws
@@ -548,13 +695,19 @@ export class HolidayEasterEggManager {
 
   /**
    * Sculpted Santa Claus (velvet suit, plush fur trim, gold spectacles,
-   * layered curly beard & mustache, drooping velvet hat, cuffed boots, foil-wrapped gift & bow!)
+   * layered curly beard & mustache, smooth drooping velvet hat, cuffed boots, foil-wrapped gift & bow!)
+   * When `isGoauld` is true, equips Goa'uld System Lord glowing golden eyes, subtle gold trim,
+   * and an obsidian-and-gold present so he can lock gaze on the camera and boom "JAFFA, KREE!"
    */
-  private buildSantaWithPresentHiRes(): VisitorRig {
+  private buildSantaWithPresentHiRes(isGoauld: boolean): VisitorRig {
     const root = new THREE.Group();
-    root.name = 'EasterEggSantaHD';
+    root.name = isGoauld ? 'EasterEggGoauldSantaHD' : 'EasterEggSantaHD';
 
-    const velvetRedMat = new THREE.MeshStandardMaterial({ color: 0xcf1b22, roughness: 0.56, metalness: 0.04 });
+    const velvetRedMat = new THREE.MeshStandardMaterial({
+      color: isGoauld ? 0x9b1018 : 0xcf1b22,
+      roughness: 0.54,
+      metalness: isGoauld ? 0.12 : 0.04,
+    });
     const plushWhiteMat = new THREE.MeshStandardMaterial({ color: 0xfafbfd, roughness: 0.86 });
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xffcfb0, roughness: 0.62 });
     const rosyMat = new THREE.MeshStandardMaterial({ color: 0xef7476, roughness: 0.65 });
@@ -562,7 +715,11 @@ export class HolidayEasterEggManager {
     const goldMat = new THREE.MeshStandardMaterial({ color: 0xf4c438, roughness: 0.22, metalness: 0.88 });
     const eyeDarkMat = new THREE.MeshStandardMaterial({ color: 0x152232, roughness: 0.15 });
     const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const giftFoilMat = new THREE.MeshStandardMaterial({ color: 0x169c46, roughness: 0.30, metalness: 0.35 });
+    const giftFoilMat = new THREE.MeshStandardMaterial({
+      color: isGoauld ? 0x201a2a : 0x169c46,
+      roughness: 0.26,
+      metalness: isGoauld ? 0.62 : 0.35,
+    });
     const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xf5c842, roughness: 0.24, metalness: 0.72 });
     const tagMat = new THREE.MeshStandardMaterial({ color: 0xfff8e6, roughness: 0.8 });
 
@@ -679,6 +836,22 @@ export class HolidayEasterEggManager {
       head.add(p);
     }
 
+    const goauldEyeMaterials: THREE.MeshStandardMaterial[] = [];
+    const goauldGlowSprites: THREE.Sprite[] = [];
+    const goauldGlowTex = isGoauld ? createGoauldGlowTexture() : null;
+    let goauldEyeLight: THREE.PointLight | undefined;
+    if (isGoauld) {
+      // Subtle golden System Lord brow crest on forehead above spectacles
+      const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), goldMat);
+      crest.scale.set(1.2, 0.75, 0.45);
+      crest.position.set(0, 0.125, 0.22);
+      head.add(crest);
+
+      goauldEyeLight = new THREE.PointLight(0xffa818, 0, 1.8, 2.2);
+      goauldEyeLight.position.set(0, 0.055, 0.36);
+      head.add(goauldEyeLight);
+    }
+
     for (const sx of [-1, 1]) {
       // Curved mustache wing
       const must = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.09, 8, 12), plushWhiteMat);
@@ -688,17 +861,44 @@ export class HolidayEasterEggManager {
 
       // Bushy white eyebrow
       const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.06, 6, 10), plushWhiteMat);
-      brow.rotation.z = Math.PI / 2 - sx * 0.18;
+      brow.rotation.z = Math.PI / 2 - sx * (isGoauld ? 0.32 : 0.18);
       brow.position.set(sx * 0.082, 0.105, 0.205);
       head.add(brow);
 
-      // Twinkling eyes + specular glint
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 10), eyeDarkMat);
+      // Twinkling eyes (or Goa'uld golden-flaring eyes!) + specular glint
+      const eyeMat = isGoauld
+        ? new THREE.MeshStandardMaterial({
+            color: 0x152232,
+            emissive: new THREE.Color(0xffde68),
+            emissiveIntensity: 0.0,
+            roughness: 0.12,
+          })
+        : eyeDarkMat;
+      if (isGoauld) goauldEyeMaterials.push(eyeMat);
+
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(isGoauld ? 0.030 : 0.026, 14, 12), eyeMat);
       eye.position.set(sx * 0.076, 0.055, 0.208);
       head.add(eye);
       const glint = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 8), glintMat);
-      glint.position.set(sx * 0.076 + 0.009, 0.064, 0.230);
+      glint.position.set(sx * 0.076 + 0.009, 0.064, 0.232);
       head.add(glint);
+
+      if (isGoauld && goauldGlowTex) {
+        const spMat = new THREE.SpriteMaterial({
+          map: goauldGlowTex,
+          color: 0xfff0a0,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const sp = new THREE.Sprite(spMat);
+        sp.position.set(sx * 0.076, 0.055, 0.258);
+        sp.scale.set(0.14, 0.14, 1);
+        sp.visible = false;
+        head.add(sp);
+        goauldGlowSprites.push(sp);
+      }
 
       // Rosy cheeks
       const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.044, 12, 10), rosyMat);
@@ -732,28 +932,23 @@ export class HolidayEasterEggManager {
       hatGroup.add(puff);
     }
 
+    // Smoothly lofted single-mesh curved red velvet Santa hat (zero notched/cut seams!)
     const hatPts = [
-      new THREE.Vector3(0.0, 0.02, 0.0),
-      new THREE.Vector3(0.02, 0.18, -0.02),
-      new THREE.Vector3(0.09, 0.34, -0.07),
-      new THREE.Vector3(0.21, 0.42, -0.14),
-      new THREE.Vector3(0.29, 0.35, -0.19),
+      new THREE.Vector3(0.0, 0.0, 0.0),
+      new THREE.Vector3(0.02, 0.17, -0.02),
+      new THREE.Vector3(0.09, 0.34, -0.06),
+      new THREE.Vector3(0.21, 0.41, -0.13),
+      new THREE.Vector3(0.30, 0.33, -0.19),
     ];
-    for (let i = 0; i < hatPts.length - 1; i++) {
-      const p0 = hatPts[i];
-      const p1 = hatPts[i + 1];
-      const r0 = THREE.MathUtils.lerp(0.21, 0.036, i / (hatPts.length - 1));
-      const r1 = THREE.MathUtils.lerp(0.21, 0.036, (i + 1) / (hatPts.length - 1));
-      const segLen = p0.distanceTo(p1);
-      const seg = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, segLen + 0.025, 22), velvetRedMat);
-      seg.position.copy(p0).lerp(p1, 0.5);
-      seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p1.clone().sub(p0).normalize());
-      seg.castShadow = true;
-      hatGroup.add(seg);
-    }
+    const santaHatMesh = new THREE.Mesh(
+      createTaperedCurvedHatGeometry(hatPts, 0.215, 0.032, 28, 22),
+      velvetRedMat,
+    );
+    santaHatMesh.castShadow = true;
+    hatGroup.add(santaHatMesh);
 
     const hatPom = new THREE.Mesh(new THREE.SphereGeometry(0.076, 16, 14), plushWhiteMat);
-    hatPom.position.set(0.31, 0.32, -0.21);
+    hatPom.position.set(0.305, 0.315, -0.195);
     hatGroup.add(hatPom);
 
     // Articulated Arms + Plush White Cuffs + Sculpted Mittens holding a Detailed Wrapped Gift!
@@ -827,7 +1022,10 @@ export class HolidayEasterEggManager {
       head,
       arms,
       hatPom,
-      hatPomBaseY: 0.32,
+      hatPomBaseY: 0.315,
+      goauldEyeMaterials: isGoauld ? goauldEyeMaterials : undefined,
+      goauldGlowSprites: isGoauld ? goauldGlowSprites : undefined,
+      goauldEyeLight,
       walkSpeed: 7.4,
       baseYOffset: 0.0,
     };
@@ -837,14 +1035,19 @@ export class HolidayEasterEggManager {
     this.group.remove(rig.root);
     const geos = new Set<THREE.BufferGeometry>();
     const mats = new Set<THREE.Material>();
+    const texs = new Set<THREE.Texture>();
     rig.root.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         if (obj.geometry) geos.add(obj.geometry);
         if (Array.isArray(obj.material)) obj.material.forEach((m) => mats.add(m));
         else if (obj.material) mats.add(obj.material);
+      } else if (obj instanceof THREE.Sprite) {
+        if (obj.material.map) texs.add(obj.material.map);
+        mats.add(obj.material);
       }
     });
     geos.forEach((g) => g.dispose());
     mats.forEach((m) => m.dispose());
+    texs.forEach((t) => t.dispose());
   }
 }

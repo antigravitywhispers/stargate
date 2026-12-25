@@ -39,24 +39,21 @@
     },
     "chevron_encode": {
       "file": "chevron_encode.mp3",
-      "durationSec": 1.24,
-      "sizeKB": 20.5,
+      "durationSec": 1.32,
       "loop": false,
-      "source": "ElevenLabs SFX v2 (YouTube iCcoE5B4aZM@49s 2-stage mechanical clamp + latch hum)"
+      "source": "ElevenLabs SFX v2 (heavy stone exaggerated pump-action cocking + granite lock)"
     },
     "chevron_lock": {
       "file": "chevron_lock.mp3",
-      "durationSec": 1.72,
-      "sizeKB": 28.0,
+      "durationSec": 1.32,
       "loop": false,
-      "source": "ElevenLabs SFX v2 (YouTube iCcoE5B4aZM@49s heavy 7th chevron lock + energy thrum)"
+      "source": "ElevenLabs SFX v2 (oversized stone bolt-action 7th chevron lock + sub-bass granite thump)"
     },
     "kawoosh": {
       "file": "kawoosh.mp3",
-      "durationSec": 4.4,
-      "sizeKB": 69.8,
+      "durationSec": 3.76,
       "loop": false,
-      "source": "ElevenLabs SFX v2 (deep sub-bass energy-vortex kawoosh with light shimmer, non-watery)"
+      "source": "ElevenLabs SFX v2 (episode-matched shimmering ignition -> cavernous vortex thunder & vacuum pullback)"
     },
     "event_horizon_loop": {
       "file": "event_horizon_loop.mp3",
@@ -81,19 +78,41 @@
     },
     "iris_close": {
       "file": "iris_close.mp3",
-      "source": "ElevenLabs SFX v2 (YouTube iCcoE5B4aZM@113s 20-blade titanium spiral swish + deadbolt clank)"
+      "durationSec": 1.48,
+      "source": "ElevenLabs SFX v2 (flat titanium sheet metal plates sliding smoothly against sheet metal + steel lock clunk)"
     },
     "iris_open": {
       "file": "iris_open.mp3",
-      "source": "ElevenLabs SFX v2 (YouTube iCcoE5B4aZM@113s metallic latch release + retracting blades)"
+      "durationSec": 1.48,
+      "source": "ElevenLabs SFX v2 + DSP (sheet metal latch unseat + smooth overlapping titanium plate slide open)"
     },
     "cat_meow": {
       "file": "cat_meow.mp3",
       "source": "ElevenLabs SFX v2 (holiday cat Easter egg curious meow)"
     },
+    "cat_meow_squeaky": {
+      "file": "cat_meow_squeaky.mp3",
+      "source": "ElevenLabs SFX v2 (holiday cat Easter egg squeaky high kitten chirp)"
+    },
+    "cat_meow_throaty": {
+      "file": "cat_meow_throaty.mp3",
+      "source": "ElevenLabs SFX v2 (holiday cat Easter egg raspy throaty meow)"
+    },
+    "cat_meow_deep": {
+      "file": "cat_meow_deep.mp3",
+      "source": "ElevenLabs SFX v2 (holiday cat Easter egg deep resonant tomcat mrow)"
+    },
+    "cat_meow_random": {
+      "file": "cat_meow_random.mp3",
+      "source": "ElevenLabs SFX v2 (holiday cat Easter egg playful curious trill-meow)"
+    },
     "santa_hohoho": {
       "file": "santa_hohoho.mp3",
       "source": "ElevenLabs SFX v2 (holiday Santa Easter egg jolly Ho Ho Ho)"
+    },
+    "santa_jaffa_kree": {
+      "file": "santa_jaffa_kree.mp3",
+      "source": "Neural TTS + Goa'uld System Lord dual-voice DSP (Goa'uld Santa Easter egg deep 'JAFFA, KREE!')"
     }
   }
 }
