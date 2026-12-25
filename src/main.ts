@@ -526,6 +526,9 @@ function bootstrap(): void {
       dialController.forceKawoosh(addr);
     } else if (e.code === 'KeyI') {
       toggleIris();
+    } else if (e.code === 'KeyV') {
+      audio.unlock();
+      easterEggs.trigger();
     } else if (e.code === 'Escape') dialController.abortOrClose();
     else if (e.code === 'KeyM') {
       const muted = audio.toggleMute();

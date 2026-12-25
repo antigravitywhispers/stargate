@@ -483,13 +483,11 @@ def main() -> int:
         assert client.execute_js("return document.getElementById('btn-iris').hidden === true;") is True
         print("[PASS] Cleanly switched back to snowy-forest (Iris hidden off-world)")
 
-        # 10. Verify ALL FOUR Holiday Incoming-Wormhole Easter Eggs (Low-Poly & HD Cat + Santa, pausing on pad!)
+        # 10. Verify BOTH Sculpted Holiday Incoming-Wormhole Easter Eggs (Cat + Santa, pausing on pad!)
         client.execute_js("window.__stargateApp.setCameraPreset('front');")
         for kind, shot_name in [
             ("cat", "13_easter_egg_cat.png"),
-            ("cat-hd", "14_easter_egg_cat_hd.png"),
-            ("santa", "15_easter_egg_santa.png"),
-            ("santa-hd", "16_easter_egg_santa_hd.png"),
+            ("santa", "14_easter_egg_santa.png"),
         ]:
             client.execute_js("window.__stargateApp.setSpeedMultiplier(8.0);")
             client.execute_js("window.__stargateApp.triggerEasterEgg(arguments[0]);", [kind])

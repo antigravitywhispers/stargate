@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
-export type EasterEggVisitorKind = 'cat' | 'cat-hd' | 'santa' | 'santa-hd';
+export type EasterEggVisitorKind = 'cat' | 'santa';
 
-const ALL_VISITOR_KINDS: readonly EasterEggVisitorKind[] = ['cat', 'cat-hd', 'santa', 'santa-hd'];
+const ALL_VISITOR_KINDS: readonly EasterEggVisitorKind[] = ['cat', 'santa'];
 
 interface VisitorRig {
   root: THREE.Group;
@@ -101,7 +101,7 @@ export class HolidayEasterEggManager {
     this.stateElapsed = 0;
     this.greetingPlayed = false;
     this.gateCloseTriggered = false;
-    this.exitSide = chosen === 'cat' || chosen === 'cat-hd' ? -1 : 1;
+    this.exitSide = chosen === 'cat' ? -1 : 1;
 
     // Canonical SG-1 IDC courtesy: open the SGC Titanium Iris so our festive visitors don't splat!
     if (this.hooks.isSgcBunker() && this.hooks.isIrisClosed()) {
@@ -109,7 +109,7 @@ export class HolidayEasterEggManager {
     }
 
     const label =
-      chosen === 'cat' || chosen === 'cat-hd'
+      chosen === 'cat'
         ? 'Incoming Wormhole (Holiday Cat!)'
         : 'Incoming Wormhole (North Pole!)';
     this.hooks.triggerIncomingWormhole(label);
@@ -136,7 +136,7 @@ export class HolidayEasterEggManager {
     if (this.state === 'WAIT_FOR_HORIZON') {
       // Wait for kawoosh to settle into the active Event Horizon (~3.45s), then emerge!
       if (this.hooks.isGateActive() || this.stateElapsed >= 3.6) {
-        this.spawnVisitor(this.activeKind ?? 'cat-hd');
+        this.spawnVisitor(this.activeKind ?? 'cat');
         this.state = 'WALKING';
         this.stateElapsed = 0;
       }
@@ -147,7 +147,7 @@ export class HolidayEasterEggManager {
       const t = this.stateElapsed;
       const u = Math.min(1, t / this.walkDuration);
 
-      const isCat = this.activeKind === 'cat' || this.activeKind === 'cat-hd';
+      const isCat = this.activeKind === 'cat';
       const isBunker = this.hooks.isSgcBunker();
 
       // Pause on the Stargate pad (u in [0.24, 0.39]) and play meow / "Ho ho ho!"
@@ -281,23 +281,12 @@ export class HolidayEasterEggManager {
 
   private spawnVisitor(kind: EasterEggVisitorKind): void {
     if (this.activeRig) this.disposeRig(this.activeRig);
-    switch (kind) {
-      case 'cat':
-        this.activeRig = this.buildChristmasCat();
-        this.walkDuration = 10.4;
-        break;
-      case 'cat-hd':
-        this.activeRig = this.buildChristmasCatHiRes();
-        this.walkDuration = 10.4;
-        break;
-      case 'santa':
-        this.activeRig = this.buildSantaWithPresent();
-        this.walkDuration = 11.4;
-        break;
-      case 'santa-hd':
-        this.activeRig = this.buildSantaWithPresentHiRes();
-        this.walkDuration = 11.4;
-        break;
+    if (kind === 'cat') {
+      this.activeRig = this.buildChristmasCatHiRes();
+      this.walkDuration = 10.4;
+    } else {
+      this.activeRig = this.buildSantaWithPresentHiRes();
+      this.walkDuration = 11.4;
     }
 
     // Attach Event Horizon clipping plane to every visitor material so they step smoothly OUT OF the glowing portal
@@ -318,153 +307,7 @@ export class HolidayEasterEggManager {
   }
 
   /**
-   * 1) Classic Low-Poly Cartoon Black Cat wearing a Christmas Santa hat + small whitish chest patch!
-   */
-  private buildChristmasCat(): VisitorRig {
-    const root = new THREE.Group();
-    root.name = 'EasterEggChristmasCat';
-
-    const furMat = new THREE.MeshStandardMaterial({
-      color: 0x1a1c24,
-      roughness: 0.72,
-      metalness: 0.08,
-      flatShading: true,
-    });
-    const chestPatchMat = new THREE.MeshStandardMaterial({
-      color: 0xf0eee8,
-      roughness: 0.84,
-      flatShading: true,
-    });
-    const innerEarMat = new THREE.MeshStandardMaterial({ color: 0xe88ca5, roughness: 0.8 });
-    const eyeMat = new THREE.MeshStandardMaterial({
-      color: 0xc8ff3d,
-      emissive: new THREE.Color(0x8be818),
-      emissiveIntensity: 0.9,
-      roughness: 0.2,
-    });
-    const pupilMat = new THREE.MeshStandardMaterial({ color: 0x090a0d, roughness: 0.2 });
-    const redHatMat = new THREE.MeshStandardMaterial({ color: 0xd92027, roughness: 0.65, flatShading: true });
-    const whiteTrimMat = new THREE.MeshStandardMaterial({ color: 0xf7f9fc, roughness: 0.85, flatShading: true });
-
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.34, 0.74), furMat);
-    body.position.set(0, 0.44, 0);
-    body.castShadow = true;
-    root.add(body);
-
-    const chest = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), furMat);
-    chest.position.set(0, 0.46, 0.30);
-    root.add(chest);
-
-    // Small whitish locket patch on the cat's chest
-    const chestPatch = new THREE.Mesh(new THREE.DodecahedronGeometry(0.115, 0), chestPatchMat);
-    chestPatch.scale.set(0.85, 1.05, 0.48);
-    chestPatch.position.set(0, 0.45, 0.485);
-    root.add(chestPatch);
-
-    const head = new THREE.Group();
-    head.position.set(0, 0.66, 0.42);
-    root.add(head);
-
-    const skull = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 1), furMat);
-    skull.scale.set(1.05, 0.95, 1.0);
-    skull.castShadow = true;
-    head.add(skull);
-
-    const earGeo = new THREE.ConeGeometry(0.085, 0.20, 4);
-    const innerEarGeo = new THREE.ConeGeometry(0.048, 0.12, 4);
-    for (const sx of [-1, 1]) {
-      const ear = new THREE.Mesh(earGeo, furMat);
-      ear.position.set(sx * 0.14, 0.22, -0.02);
-      ear.rotation.z = -sx * 0.26;
-      head.add(ear);
-
-      const inner = new THREE.Mesh(innerEarGeo, innerEarMat);
-      inner.position.set(sx * 0.14, 0.21, 0.03);
-      inner.rotation.z = -sx * 0.26;
-      head.add(inner);
-
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.046, 8, 8), eyeMat);
-      eye.position.set(sx * 0.095, 0.04, 0.205);
-      head.add(eye);
-
-      const pupil = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.055, 0.02), pupilMat);
-      pupil.position.set(sx * 0.095, 0.04, 0.245);
-      head.add(pupil);
-
-      for (const ang of [-0.14, 0.12]) {
-        const w = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.012, 0.012), whiteTrimMat);
-        w.position.set(sx * 0.17, -0.03 + ang * 0.12, 0.20);
-        w.rotation.z = sx * ang;
-        head.add(w);
-      }
-    }
-
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.035, 3), innerEarMat);
-    nose.position.set(0, -0.02, 0.235);
-    nose.rotation.x = Math.PI * 0.5;
-    head.add(nose);
-
-    const hatGroup = new THREE.Group();
-    hatGroup.position.set(0, 0.20, -0.01);
-    hatGroup.rotation.set(-0.14, 0, -0.18);
-    head.add(hatGroup);
-
-    const hatCuff = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.045, 7, 14), whiteTrimMat);
-    hatCuff.rotation.x = Math.PI / 2;
-    hatGroup.add(hatCuff);
-
-    const hatCone = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 9), redHatMat);
-    hatCone.position.set(0.02, 0.18, -0.02);
-    hatCone.rotation.z = -0.22;
-    hatCone.castShadow = true;
-    hatGroup.add(hatCone);
-
-    const hatPom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.058, 0), whiteTrimMat);
-    hatPom.position.set(0.09, 0.34, -0.03);
-    hatGroup.add(hatPom);
-
-    const legGeo = new THREE.CylinderGeometry(0.052, 0.042, 0.34, 7);
-    legGeo.translate(0, -0.17, 0);
-    const legs: THREE.Object3D[] = [];
-    for (const [lx, lz] of [
-      [-0.12, 0.24],
-      [0.12, 0.24],
-      [-0.12, -0.26],
-      [0.12, -0.26],
-    ] as Array<[number, number]>) {
-      const leg = new THREE.Mesh(legGeo, furMat);
-      leg.position.set(lx, 0.34, lz);
-      leg.castShadow = true;
-      root.add(leg);
-      legs.push(leg);
-    }
-
-    const tail = new THREE.Group();
-    tail.position.set(0, 0.54, -0.36);
-    root.add(tail);
-    const tailSeg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.045, 0.42, 7), furMat);
-    tailSeg1.position.set(0, 0.18, -0.08);
-    tailSeg1.rotation.x = -0.35;
-    tail.add(tailSeg1);
-    const tailTip = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.032, 0.24, 7), furMat);
-    tailTip.position.set(0, 0.42, -0.10);
-    tailTip.rotation.x = 0.22;
-    tail.add(tailTip);
-
-    return {
-      root,
-      legs,
-      tail,
-      head,
-      hatPom,
-      hatPomBaseY: 0.34,
-      walkSpeed: 10.5,
-      baseYOffset: 0.0,
-    };
-  }
-
-  /**
-   * 2) Higher-Resolution Sculpted Black Cat wearing a curved velvet Christmas hat + whitish chest locket patch!
+   * Sculpted Black Cat wearing a curved velvet Christmas hat + tiny subtle whitish chest spot!
    */
   private buildChristmasCatHiRes(): VisitorRig {
     const root = new THREE.Group();
@@ -517,15 +360,11 @@ export class HolidayEasterEggManager {
     haunch.castShadow = true;
     root.add(haunch);
 
-    // Small, soft whitish fur locket patch sculpted right on the front of the cat's chest!
-    const chestPatch = new THREE.Mesh(new THREE.SphereGeometry(0.11, 18, 14), chestPatchMat);
-    chestPatch.scale.set(0.84, 1.15, 0.42);
-    chestPatch.position.set(0, 0.44, 0.42);
+    // Tiny, delicate whitish fur locket spot on the upper front of the cat's chest
+    const chestPatch = new THREE.Mesh(new THREE.SphereGeometry(0.054, 16, 12), chestPatchMat);
+    chestPatch.scale.set(0.76, 0.96, 0.34);
+    chestPatch.position.set(0, 0.47, 0.435);
     root.add(chestPatch);
-    const chestTuft = new THREE.Mesh(new THREE.SphereGeometry(0.062, 14, 10), chestPatchMat);
-    chestTuft.scale.set(0.9, 1.1, 0.45);
-    chestTuft.position.set(0, 0.35, 0.405);
-    root.add(chestTuft);
 
     // Smooth curved neck bridging chest to head
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.145, 0.22, 18), furMat);
@@ -708,161 +547,7 @@ export class HolidayEasterEggManager {
   }
 
   /**
-   * 3) Classic Low-Poly Cartoon Santa Claus carrying a brightly wrapped Christmas present!
-   */
-  private buildSantaWithPresent(): VisitorRig {
-    const root = new THREE.Group();
-    root.name = 'EasterEggSanta';
-
-    const redMat = new THREE.MeshStandardMaterial({ color: 0xd61f26, roughness: 0.68, flatShading: true });
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf7f9fc, roughness: 0.85, flatShading: true });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xffcfb3, roughness: 0.72, flatShading: true });
-    const cheekMat = new THREE.MeshStandardMaterial({ color: 0xf07a7a, roughness: 0.75 });
-    const blackMat = new THREE.MeshStandardMaterial({ color: 0x191c22, roughness: 0.55, flatShading: true });
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xf2c138, roughness: 0.28, metalness: 0.82 });
-    const giftGreenMat = new THREE.MeshStandardMaterial({ color: 0x1fa34a, roughness: 0.55, flatShading: true });
-
-    const legs: THREE.Object3D[] = [];
-    for (const sx of [-1, 1]) {
-      const legPivot = new THREE.Group();
-      legPivot.position.set(sx * 0.17, 0.62, 0);
-      root.add(legPivot);
-
-      const pant = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.10, 0.42, 8), redMat);
-      pant.position.y = -0.21;
-      pant.castShadow = true;
-      legPivot.add(pant);
-
-      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.28), blackMat);
-      boot.position.set(0, -0.50, 0.04);
-      boot.castShadow = true;
-      legPivot.add(boot);
-
-      legs.push(legPivot);
-    }
-
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.40, 0.76, 10), redMat);
-    torso.position.set(0, 0.98, 0);
-    torso.castShadow = true;
-    root.add(torso);
-
-    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), redMat);
-    belly.position.set(0, 0.90, 0.08);
-    belly.scale.set(1.0, 0.92, 0.95);
-    belly.castShadow = true;
-    root.add(belly);
-
-    const furHem = new THREE.Mesh(new THREE.TorusGeometry(0.39, 0.055, 7, 16), whiteMat);
-    furHem.rotation.x = Math.PI / 2;
-    furHem.position.set(0, 0.62, 0);
-    root.add(furHem);
-
-    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.375, 0.385, 0.12, 14), blackMat);
-    belt.position.set(0, 0.88, 0.02);
-    root.add(belt);
-
-    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.06), goldMat);
-    buckle.position.set(0, 0.88, 0.39);
-    root.add(buckle);
-
-    const head = new THREE.Group();
-    head.position.set(0, 1.52, 0.02);
-    root.add(head);
-
-    const face = new THREE.Mesh(new THREE.DodecahedronGeometry(0.23, 1), skinMat);
-    face.castShadow = true;
-    head.add(face);
-
-    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.36, 8), whiteMat);
-    beard.position.set(0, -0.16, 0.12);
-    beard.rotation.x = Math.PI + 0.18;
-    head.add(beard);
-
-    const mustache = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.07, 0.09), whiteMat);
-    mustache.position.set(0, -0.05, 0.21);
-    head.add(mustache);
-
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), cheekMat);
-    nose.position.set(0, 0.01, 0.23);
-    head.add(nose);
-
-    for (const sx of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 6), blackMat);
-      eye.position.set(sx * 0.08, 0.06, 0.205);
-      head.add(eye);
-      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 6), cheekMat);
-      cheek.position.set(sx * 0.12, -0.01, 0.19);
-      head.add(cheek);
-    }
-
-    const hatGroup = new THREE.Group();
-    hatGroup.position.set(0, 0.18, 0);
-    head.add(hatGroup);
-
-    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.055, 8, 16), whiteMat);
-    cuff.rotation.x = Math.PI / 2;
-    hatGroup.add(cuff);
-
-    const hatCone = new THREE.Mesh(new THREE.ConeGeometry(0.21, 0.44, 9), redMat);
-    hatCone.position.set(0.03, 0.22, -0.04);
-    hatCone.rotation.set(-0.22, 0, -0.20);
-    hatCone.castShadow = true;
-    hatGroup.add(hatCone);
-
-    const hatPom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.07, 0), whiteMat);
-    hatPom.position.set(0.11, 0.40, -0.12);
-    hatGroup.add(hatPom);
-
-    const arms = new THREE.Group();
-    arms.position.set(0, 1.18, 0.06);
-    root.add(arms);
-
-    for (const sx of [-1, 1]) {
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.48, 8), redMat);
-      arm.position.set(sx * 0.32, -0.10, 0.22);
-      arm.rotation.set(Math.PI * 0.38, 0, sx * 0.26);
-      arm.castShadow = true;
-      arms.add(arm);
-
-      const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), blackMat);
-      mitt.position.set(sx * 0.24, -0.18, 0.44);
-      arms.add(mitt);
-    }
-
-    const gift = new THREE.Group();
-    gift.position.set(0, -0.12, 0.52);
-    gift.rotation.y = 0.14;
-    arms.add(gift);
-
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.38, 0.40), giftGreenMat);
-    box.castShadow = true;
-    gift.add(box);
-
-    const rib1 = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.40, 0.08), goldMat);
-    const rib2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.40, 0.42), goldMat);
-    gift.add(rib1, rib2);
-
-    for (const sx of [-1, 1]) {
-      const loop = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.024, 6, 12), goldMat);
-      loop.position.set(sx * 0.065, 0.23, 0);
-      loop.rotation.y = sx * 0.35;
-      gift.add(loop);
-    }
-
-    return {
-      root,
-      legs,
-      head,
-      arms,
-      hatPom,
-      hatPomBaseY: 0.40,
-      walkSpeed: 7.4,
-      baseYOffset: 0.0,
-    };
-  }
-
-  /**
-   * 4) Higher-Resolution Sculpted Santa Claus (velvet suit, plush fur trim, gold spectacles,
+   * Sculpted Santa Claus (velvet suit, plush fur trim, gold spectacles,
    * layered curly beard & mustache, drooping velvet hat, cuffed boots, foil-wrapped gift & bow!)
    */
   private buildSantaWithPresentHiRes(): VisitorRig {
