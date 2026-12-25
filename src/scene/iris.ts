@@ -33,7 +33,7 @@ export class StargateIris {
   private available = false;
   private targetClosed = false;
   private progress = 0; // 0 = fully open, 1 = fully closed
-  private readonly animSpeed = 1 / 1.32; // ~1.32s matching SGC iris reference timing
+  private readonly animSpeed = 1 / 1.85; // ~1.85s matching authentic SG-1 Iris open/close audio glide
 
   constructor(textures: ProceduralTextureSet) {
     this.group.name = 'SgcTitaniumIris';

@@ -33,6 +33,8 @@ export interface DialControllerHooks {
   stopRingSpin: () => void;
   playChevronLock: (isSeventh: boolean) => void;
   playKawoosh: () => void;
+  playIncomingAnnounce?: () => void;
+  playIncomingWormhole?: () => void;
   startEventHorizonHum: () => void;
   stopEventHorizonHum: () => void;
   playShutdown: () => void;
@@ -268,7 +270,9 @@ export class DialController {
   }
 
   /**
-   * Triggers an unscheduled off-world incoming connection (rapid ~2.7s 7-chevron flash cascade -> kawoosh).
+   * Triggers an unscheduled off-world incoming connection:
+   *  1) Plays incoming off-world activation announcement (`incoming_announce.mp3`, ~2.87s) during the rapid 7-chevron cascade.
+   *  2) Transitions directly into the incoming wormhole activation (`incoming_wormhole.mp3`) as the kawoosh erupts!
    */
   public triggerIncomingConnection(originLabel: string): void {
     this.resetImmediate();
@@ -282,6 +286,7 @@ export class DialController {
     this.activeDestination = originLabel;
     this.phase = 'CHEVRON_CASCADE';
     this.phaseElapsed = 0;
+    this.hooks.playIncomingAnnounce?.();
     this.statusMessage = `Unscheduled off-world activation! ${originLabel}`;
     this.emitState();
   }
@@ -489,8 +494,10 @@ export class DialController {
 
       case 'CHEVRON_CASCADE': {
         this.phaseElapsed += dt;
-        const stepSec = 0.34; // 7 chevrons * 0.34s = 2.38s + 0.32s surge = 2.70s total (~3s)
-        const totalDur = 2.70;
+        const isIncoming = this.cascadeIncomingLabel !== null;
+        // 7 chevrons flash rapidly over ~2.70s (2.85s for incoming to match the 2.87s "Unscheduled off-world activation!" clip)
+        const stepSec = isIncoming ? 0.36 : 0.34;
+        const totalDur = isIncoming ? 2.85 : 2.70;
         const targetCount = Math.min(7, Math.floor(this.phaseElapsed / stepSec) + 1);
 
         while (this.cascadeLitCount < targetCount) {
@@ -505,7 +512,10 @@ export class DialController {
           } else {
             this.hooks.setTopChevronFlash(1.1);
           }
-          this.hooks.playChevronLock(isSeventh);
+          // For outgoing rapid activation play the chevron lock clicks; for incoming Easter eggs keep Walter's off-world klaxon clean!
+          if (!isIncoming) {
+            this.hooks.playChevronLock(isSeventh);
+          }
           this.statusMessage = this.cascadeIncomingLabel
             ? `Incoming wormhole! Chevron ${c} locked — ${this.cascadeIncomingLabel}`
             : isSeventh
@@ -537,7 +547,11 @@ export class DialController {
             this.phaseElapsed = 0;
             this.humStarted = false;
             this.hooks.triggerKawoosh();
-            this.hooks.playKawoosh();
+            if (this.hooks.playIncomingWormhole) {
+              this.hooks.playIncomingWormhole();
+            } else {
+              this.hooks.playKawoosh();
+            }
             this.statusMessage = `Unscheduled off-world activation! ${incomingLabel}`;
             this.emitState();
           } else {

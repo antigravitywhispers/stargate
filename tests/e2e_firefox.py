@@ -448,7 +448,11 @@ def main() -> int:
         assert_non_blank_screenshot(s6)
         print("[PASS] 06_mobile_390x844.png verified")
 
-        # 7. Test the Force Kawoosh button directly (rapid ~2.7s chevron cascade -> KAWOOSH!)
+        # 7. Test the Force Kawoosh button AND the 3D Raymarched SDF Metaball Kawoosh toggle!
+        client.set_viewport(1280, 800)
+        client.execute_js("window.__stargateApp.setCameraPreset('side');")
+        client.execute_js("document.getElementById('btn-kawoosh-mode').click();")
+        assert client.execute_js("return window.__stargateApp.getKawooshMode();") == "sdf"
         client.execute_js("window.__stargateApp.setSpeedMultiplier(10.0);")
         client.execute_js("document.getElementById('btn-kawoosh').click();")
         st_forced = client.execute_js("return window.__stargateApp.getState();")
@@ -460,9 +464,18 @@ def main() -> int:
             st_forced = client.execute_js("return window.__stargateApp.getState();")
             if st_forced["phase"] == "KAWOOSH":
                 break
-            time.sleep(0.06)
+            time.sleep(0.05)
         assert st_forced["phase"] == "KAWOOSH", f"Expected KAWOOSH after rapid chevron cascade, got {st_forced}"
-        print("[PASS] Clicking Kawoosh button ran rapid chevron cascade -> unstable vortex")
+        # Slow down right near SDF peak (~1.3s into kawoosh) to capture crystal-clear side profile!
+        client.execute_js("window.__stargateApp.setSpeedMultiplier(1.2);")
+        time.sleep(0.95)
+        s_sdf = SHOT_DIR / "03b_kawoosh_sdf_side.png"
+        client.screenshot(s_sdf)
+        msdf, ssdf = assert_non_blank_screenshot(s_sdf)
+        print(f"[PASS] 03b_kawoosh_sdf_side.png (3D Raymarched SDF Metaball Kawoosh) rendered (mean={msdf:.1f}, std={ssdf:.1f})")
+        # Toggle back to classic cleanly
+        client.execute_js("document.getElementById('btn-kawoosh-mode').click();")
+        assert client.execute_js("return window.__stargateApp.getKawooshMode();") == "classic"
 
         # 8. Shutdown / abort wormhole and verify return to IDLE
         client.execute_js("window.__stargateApp.setSpeedMultiplier(2.0);")

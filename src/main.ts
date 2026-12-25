@@ -5,7 +5,7 @@ import { CANONICAL_ADDRESSES, drawGlyph, GLYPH_BY_ID } from './data/glyphs';
 import { createProceduralTextures } from './scene/textures';
 import { StargateModel } from './scene/stargate';
 import { DhdModel, type DhdInteractiveHit } from './scene/dhd';
-import { StargateVfx } from './scene/vfx';
+import { StargateVfx, type KawooshMode } from './scene/vfx';
 import { StargateIris } from './scene/iris';
 import { HolidayEasterEggManager, type EasterEggVisitorKind } from './scene/easterEggs';
 import { createEnvironments, type SceneEnvironment } from './scene/environments';
@@ -17,6 +17,8 @@ interface StargateDebugHandle {
   getState: () => DialStateSnapshot;
   dialPreset: (id: string) => void;
   forceKawoosh: () => void;
+  setKawooshMode: (mode: KawooshMode) => void;
+  getKawooshMode: () => KawooshMode;
   pressGlyph: (glyphId: number) => boolean;
   pressDome: () => void;
   closeOrAbort: () => void;
@@ -172,6 +174,7 @@ function bootstrap(): void {
   const presetSelect = document.getElementById('preset-select') as HTMLSelectElement;
   const btnDialPreset = document.getElementById('btn-dial-preset') as HTMLButtonElement;
   const btnKawoosh = document.getElementById('btn-kawoosh') as HTMLButtonElement;
+  const btnKawooshMode = document.getElementById('btn-kawoosh-mode') as HTMLButtonElement | null;
   const btnShutdown = document.getElementById('btn-shutdown') as HTMLButtonElement;
   const btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
   const muteIcon = document.getElementById('mute-icon')!;
@@ -280,6 +283,8 @@ function bootstrap(): void {
     stopRingSpin: () => audio.stopRingSpin(),
     playChevronLock: (is7) => audio.playChevronLock(is7),
     playKawoosh: () => audio.playKawoosh(),
+    playIncomingAnnounce: () => audio.playIncomingAnnounce(),
+    playIncomingWormhole: () => audio.playIncomingWormhole(),
     startEventHorizonHum: () => audio.startEventHorizonHum(),
     stopEventHorizonHum: () => audio.stopEventHorizonHum(),
     playShutdown: () => audio.playShutdown(),
@@ -481,6 +486,22 @@ function bootstrap(): void {
     }
   });
 
+  const syncKawooshModeUi = (): void => {
+    if (!btnKawooshMode) return;
+    const isSdf = vfx.getKawooshMode() === 'sdf';
+    btnKawooshMode.textContent = isSdf ? 'Vortex: SDF' : 'Vortex: Classic';
+    btnKawooshMode.setAttribute('aria-pressed', isSdf ? 'true' : 'false');
+    btnKawooshMode.classList.toggle('is-closed', isSdf);
+  };
+
+  if (btnKawooshMode) {
+    btnKawooshMode.addEventListener('click', () => {
+      const next: KawooshMode = vfx.getKawooshMode() === 'classic' ? 'sdf' : 'classic';
+      vfx.setKawooshMode(next);
+      syncKawooshModeUi();
+    });
+  }
+
   btnKawoosh.addEventListener('click', () => {
     audio.unlock();
     const addr = CANONICAL_ADDRESSES.find((a) => a.id === presetSelect.value);
@@ -539,12 +560,14 @@ function bootstrap(): void {
     } else if (e.code === 'KeyJ') {
       audio.unlock();
       easterEggs.trigger('goauld-santa');
+    } else if (e.code === 'KeyP') {
+      audio.unlock();
+      easterEggs.trigger('santa');
+    } else if (e.code === 'KeyM') {
+      audio.unlock();
+      easterEggs.trigger('cat');
     } else if (e.code === 'Escape') dialController.abortOrClose();
-    else if (e.code === 'KeyM') {
-      const muted = audio.toggleMute();
-      btnMute.setAttribute('aria-pressed', muted ? 'true' : 'false');
-      muteIcon.textContent = muted ? '🔇' : '🔊';
-    } else {
+    else {
       cameraController.setKeyState(e.code, true);
     }
   });
@@ -594,6 +617,11 @@ function bootstrap(): void {
       const addr = CANONICAL_ADDRESSES.find((a) => a.id === presetSelect.value);
       dialController.forceKawoosh(addr);
     },
+    setKawooshMode: (mode: KawooshMode) => {
+      vfx.setKawooshMode(mode);
+      syncKawooshModeUi();
+    },
+    getKawooshMode: () => vfx.getKawooshMode(),
     pressGlyph: (glyphId: number) => {
       const g = GLYPH_BY_ID.get(glyphId);
       if (!g || glyphId < 2) return false;

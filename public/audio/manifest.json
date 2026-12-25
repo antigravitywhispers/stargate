@@ -39,21 +39,21 @@
     },
     "chevron_encode": {
       "file": "chevron_encode.mp3",
-      "durationSec": 1.32,
+      "durationSec": 1.66,
       "loop": false,
-      "source": "ElevenLabs SFX v2 (heavy stone exaggerated pump-action cocking + granite lock)"
+      "source": "Zedge (chevron_zedge_chevron_f70398 — authentic SG-1 chevron locking)"
     },
     "chevron_lock": {
       "file": "chevron_lock.mp3",
-      "durationSec": 1.32,
+      "durationSec": 2.98,
       "loop": false,
-      "source": "ElevenLabs SFX v2 (oversized stone bolt-action 7th chevron lock + sub-bass granite thump)"
+      "source": "Zedge (chevron_zedge_chevron_lock_c942b7 — authentic SG-1 7th chevron lock)"
     },
     "kawoosh": {
       "file": "kawoosh.mp3",
-      "durationSec": 3.76,
+      "durationSec": 7.71,
       "loop": false,
-      "source": "ElevenLabs SFX v2 (episode-matched shimmering ignition -> cavernous vortex thunder & vacuum pullback)"
+      "source": "MyInstants (kawoosh_mi_stargate_activates_starga — authentic SG-1 gate activation)"
     },
     "event_horizon_loop": {
       "file": "event_horizon_loop.mp3",
@@ -64,10 +64,9 @@
     },
     "gate_close": {
       "file": "gate_close.mp3",
-      "durationSec": 2.4,
-      "sizeKB": 38.4,
+      "durationSec": 2.63,
       "loop": false,
-      "source": "ElevenLabs SFX v2 (user-reference matched airy flash + watery vacuum dissipation)"
+      "source": "MyInstants (gate_close_mi_stargate_closes_starga — authentic SG-1 gate deactivation)"
     },
     "dial_fail": {
       "file": "dial_fail.mp3",
@@ -78,13 +77,23 @@
     },
     "iris_close": {
       "file": "iris_close.mp3",
-      "durationSec": 1.48,
-      "source": "ElevenLabs SFX v2 (flat titanium sheet metal plates sliding smoothly against sheet metal + steel lock clunk)"
+      "durationSec": 5.22,
+      "source": "MyInstants (iris_mi_stargate_iris_closes_starga — authentic SG-1 Iris close)"
     },
     "iris_open": {
       "file": "iris_open.mp3",
-      "durationSec": 1.48,
-      "source": "ElevenLabs SFX v2 + DSP (sheet metal latch unseat + smooth overlapping titanium plate slide open)"
+      "durationSec": 3.60,
+      "source": "MyInstants (iris_mi_stargate_iris_opens_starga — authentic SG-1 Iris open)"
+    },
+    "incoming_announce": {
+      "file": "incoming_announce.mp3",
+      "durationSec": 2.87,
+      "source": "Zedge (incoming_zedge_off_world_activation_c70fa4 — Easter egg off-world activation intro)"
+    },
+    "incoming_wormhole": {
+      "file": "incoming_wormhole.mp3",
+      "durationSec": 4.53,
+      "source": "Zedge (incoming_zedge_incoming_worm_hole_515ee2 — Easter egg incoming wormhole activation)"
     },
     "cat_meow": {
       "file": "cat_meow.mp3",

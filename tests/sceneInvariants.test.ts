@@ -39,6 +39,7 @@ describe('3D material & geometry invariants', () => {
       vfxSrc.indexOf('public setIrisBlocking('),
     );
     expect(prewarmBlock).toContain('this.horizonMesh.visible = true');
+    expect(prewarmBlock).toContain('this.sdfMesh.visible = true');
     expect(prewarmBlock).toContain('this.flashMesh.visible = true');
     expect(prewarmBlock).toContain('this.sprayPoints.visible = true');
     expect(prewarmBlock).toContain('renderer.compile(scene, camera)');
