@@ -426,7 +426,35 @@ def main() -> int:
         assert st_closed["phase"] == "IDLE", f"Expected IDLE after shutdown, got {st_closed}"
         print("[PASS] Wormhole shutdown returned cleanly to IDLE")
 
-        # 8. Assert zero runtime JS errors
+        # 9. Verify live swappable environments (Abydos Desert + Pyramid, Alien Jungle, SGC Bunker) at desktop resolution
+        client.set_viewport(1280, 800)
+        env_ids = client.execute_js("return window.__stargateApp.getEnvironmentIds();")
+        assert env_ids == ["snowy-forest", "abydos-desert", "alien-jungle", "sgc-bunker"], f"Unexpected envs: {env_ids}"
+
+        for env_id, preset, shot_name in [
+            ("abydos-desert", "front", "07_env_abydos_desert_front.png"),
+            ("abydos-desert", "aerial", "08_env_abydos_desert_pyramid.png"),
+            ("alien-jungle", "front", "09_env_alien_jungle_front.png"),
+            ("sgc-bunker", "front", "10_env_sgc_bunker_front.png"),
+            ("sgc-bunker", "aerial", "11_env_sgc_bunker_control_room.png"),
+        ]:
+            switched = client.execute_js("return window.__stargateApp.setEnvironment(arguments[0]);", [env_id])
+            assert switched is True, f"Failed to switch to environment {env_id}"
+            client.execute_js("window.__stargateApp.setCameraPreset(arguments[0]);", [preset])
+            time.sleep(0.55)
+            sp = SHOT_DIR / shot_name
+            client.screenshot(sp)
+            m_e, s_e = assert_non_blank_screenshot(sp)
+            cur_id = client.execute_js("return window.__stargateApp.getEnvironmentId();")
+            assert cur_id == env_id, f"Active environment mismatch: {cur_id} != {env_id}"
+            print(f"[PASS] {shot_name} ({env_id} / {preset}) rendered cleanly (mean={m_e:.1f}, std={s_e:.1f})")
+
+        # Switch back to Snowy Forest to verify clean dispose + remount cycle
+        assert client.execute_js("return window.__stargateApp.setEnvironment('snowy-forest');") is True
+        time.sleep(0.35)
+        print("[PASS] Cleanly switched back to snowy-forest after full world tour")
+
+        # 10. Assert zero runtime JS errors
         errs = client.execute_js("return window.__testErrors;")
         assert errs == [], f"Unexpected runtime page errors: {errs}"
         print("[PASS] Zero uncaught JS/WebGL errors across entire E2E lifecycle!")

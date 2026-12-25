@@ -105,6 +105,7 @@ export class DhdModel {
   public readonly dome: DhdDomeData;
 
   private readonly domeLight: THREE.PointLight;
+  private snowRing!: THREE.Mesh;
   private hoveredTarget: DhdKeyData | DhdDomeData | null = null;
 
   constructor(textures: ProceduralTextureSet) {
@@ -175,13 +176,13 @@ export class DhdModel {
     plinth2.receiveShadow = true;
     this.group.add(plinth2);
 
-    // Subtle snow collar tucked around base plinth
-    const snowRing = new THREE.Mesh(new THREE.TorusGeometry(0.39, 0.045, 8, 24), snowMat);
-    snowRing.rotation.x = Math.PI / 2;
-    snowRing.scale.set(1, 1, 0.55);
-    snowRing.position.y = 0.02;
-    snowRing.receiveShadow = true;
-    this.group.add(snowRing);
+    // Subtle snow collar tucked around base plinth (hidden in non-snow environments)
+    this.snowRing = new THREE.Mesh(new THREE.TorusGeometry(0.39, 0.045, 8, 24), snowMat);
+    this.snowRing.rotation.x = Math.PI / 2;
+    this.snowRing.scale.set(1, 1, 0.55);
+    this.snowRing.position.y = 0.02;
+    this.snowRing.receiveShadow = true;
+    this.group.add(this.snowRing);
 
     // Main tapered frustum column (stops cleanly below the tilted console underside at y = 0.80)
     const colGeo = new THREE.CylinderGeometry(0.195, 0.275, 0.70, 20);
@@ -214,6 +215,10 @@ export class DhdModel {
     panelDoor.position.set(0, 0.45, 0.255);
     panelDoor.rotation.x = -0.10;
     this.group.add(panelDoor);
+  }
+
+  public setSnowVisible(visible: boolean): void {
+    this.snowRing.visible = visible;
   }
 
   private buildConsoleDrum(

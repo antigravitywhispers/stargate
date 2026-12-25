@@ -76,6 +76,37 @@ float fbm3(vec3 p) {
   }
   return s;
 }
+
+vec3 hash33(vec3 p) {
+  p = vec3(
+    dot(p, vec3(127.1, 311.7, 74.7)),
+    dot(p, vec3(269.5, 183.3, 246.1)),
+    dot(p, vec3(113.5, 271.9, 124.6))
+  );
+  return fract(sin(p) * 43758.5453);
+}
+
+// True 3D Worley cellular bubble field: returns convex rounded dome height (1 at bubble center, 0 at crease).
+float worleyBubble3(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  float minDist = 1.6;
+  for (int z = -1; z <= 1; z++) {
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        vec3 nb = vec3(float(x), float(y), float(z));
+        vec3 pt = hash33(i + nb);
+        vec3 diff = nb + pt - f;
+        float d = dot(diff, diff);
+        minDist = min(minDist, d);
+      }
+    }
+  }
+  float d = sqrt(minDist);
+  // Smooth convex hemispherical bubble profile (plump rounded domes with crisp creases between bubbles!)
+  float b = clamp(1.0 - d * 0.92, 0.0, 1.0);
+  return smoothstep(0.0, 1.0, b * b * (2.0 - b));
+}
 `;
 
 interface SprayParticle {
@@ -161,8 +192,8 @@ export class StargateVfx {
       uShutdown: { value: 0 },
     };
 
-    // High-density polar disk (96 radial x 76 concentric rings) for silky-smooth meniscus & churning billows
-    const unifiedDiskGeo = this.createSubdividedDiskGeometry(STARGATE_INNER_RADIUS + 0.035, 96, 76);
+    // High-density polar disk (96 radial x 80 concentric rings) for silky-smooth bulbous dome & rounded bubbles
+    const unifiedDiskGeo = this.createSubdividedDiskGeometry(STARGATE_INNER_RADIUS + 0.035, 96, 80);
 
     const horizonMat = new THREE.ShaderMaterial({
       transparent: false,
@@ -183,42 +214,50 @@ export class StargateVfx {
         varying vec3 vWorldNormal;
         varying float vExtrude01;
         varying float vTurb;
+        varying float vBubble;
 
         ${NOISE_GLSL}
 
-        vec3 evalSurface(vec2 flatNorm, out float outTurb, out float outZ) {
+        vec3 evalSurface(vec2 flatNorm, out float outTurb, out float outBubble, out float outZ) {
           float R = ${STARGATE_INNER_RADIUS.toFixed(3)};
           float r0 = length(flatNorm);
           vec2 dirXY = r0 > 1e-5 ? (flatNorm / r0) : vec2(1.0, 0.0);
 
           // Continuous single-membrane Kawoosh extrusion:
           // rNorm = 1 at outer rim (anchored flush in gate ring), rNorm = 0 at dead center.
-          float rNorm = clamp(r0 / 0.92, 0.0, 1.0);
+          float rNorm = clamp(r0 / 0.94, 0.0, 1.0);
           float v = 1.0 - rNorm;
           float ext = clamp(uVortexExtend, 0.0, 1.08);
 
-          // C2-smooth axial rise: dz/dr = 0 at BOTH the outer meniscus AND the rounded nose dome!
+          // Broad, plump, smoothly rounded hemispherical dome-plume axial rise (dz/dr = 0 at BOTH rim & rounded tip!)
           float s = smoothstep(1.0, 0.0, rNorm);
-          float zProfile = s * (1.42 - 0.42 * s);
-          float zVortex = zProfile * 4.95 * ext;
+          float domeArc = sqrt(max(0.0001, 1.0 - rNorm * rNorm));
+          float zProfile = mix(s * (1.22 - 0.22 * s), domeArc * smoothstep(1.0, 0.78, rNorm), 0.72);
+          float zVortex = zProfile * 4.35 * ext;
 
-          // Smooth radial reshaping into a thick pressurized water column (tapers cleanly on suction pullback)
-          float meniscusR = mix(0.92, 0.62, smoothstep(0.0, 0.24, v));
-          float shaftR = mix(0.62, 0.56, smoothstep(0.20, 0.78, v));
-          float colR = mix(meniscusR, shaftR, smoothstep(0.10, 0.28, v));
-          float noseCap = sqrt(max(0.0, 1.0 - pow(clamp((v - 0.70) / 0.30, 0.0, 1.0), 2.0)));
-          float suctionPinch = mix(1.0, 1.0 - 0.64 * smoothstep(0.14, 0.92, v), uRetractTaper);
-          float rVortexNorm = colR * noseCap * suctionPinch;
+          // Bulbous, smoothly rounded dome silhouette (plump rounded front half, zero boxy edge or coral spikes!)
+          float meniscusR = mix(0.94, 0.72, smoothstep(0.0, 0.26, v));
+          float bulbSwell = 0.13 * sin(clamp((v - 0.10) / 0.60, 0.0, 1.0) * 3.14159);
+          float bodyR = meniscusR + bulbSwell * (1.0 - uRetractTaper * 0.85);
+          // Broad hemispherical nose rounding starts early (v > 0.36) for a smooth rounded water dome tip!
+          float noseU = clamp((v - 0.36) / 0.64, 0.0, 1.0);
+          float noseCap = sqrt(max(0.0, 1.0 - noseU * noseU));
+          float suctionPinch = mix(1.0, 1.0 - 0.58 * smoothstep(0.12, 0.90, v), uRetractTaper);
+          float rVortexNorm = bodyR * noseCap * suctionPinch;
 
-          float radialBlend = smoothstep(0.0, 0.42, ext) * smoothstep(0.94, 0.80, r0);
+          float radialBlend = smoothstep(0.0, 0.42, ext) * smoothstep(0.96, 0.82, r0);
           float rCurNorm = mix(r0, rVortexNorm, radialBlend);
 
-          // Seamless 3D cartesian noise (ZERO UV seam, ZERO pole pinch)
-          vec3 sample3D = vec3(dirXY * rCurNorm * 2.5, zVortex * 0.85 - uFlowPhase);
-          float n1 = fbm3(sample3D);
-          float n2 = fbm3(sample3D * 2.15 + vec3(7.1, 11.3, -uFlowPhase * 0.55));
-          float n3 = fbm3(sample3D * 4.10 + vec3(-4.3, 5.9, -uFlowPhase * 0.90));
-          float turb = n1 * 0.52 + n2 * 0.33 + n3 * 0.15;
+          // Larger, softer, rounder 3D cellular water bubbles so the silhouette is plump & bubbly (not spiky!)
+          vec3 sample3D = vec3(dirXY * rCurNorm * 1.95, zVortex * 0.65 - uFlowPhase * 0.85);
+          float bBig = worleyBubble3(sample3D * 0.95 + vec3(0.0, 0.0, -uFlowPhase * 0.30));
+          float bMed = worleyBubble3(sample3D * 1.85 + vec3(4.3, -2.7, -uFlowPhase * 0.55));
+          float bubbleLobe = bBig * 0.68 + bMed * 0.32;
+          outBubble = bubbleLobe;
+
+          float n1 = fbm3(sample3D * 1.15);
+          float n2 = fbm3(sample3D * 2.25 + vec3(7.1, 11.3, -uFlowPhase * 0.50));
+          float turb = n1 * 0.60 + n2 * 0.40;
           outTurb = turb;
 
           // Calm flat Event Horizon ripples
@@ -228,11 +267,12 @@ export class StargateVfx {
           float shock = exp(-pow((r0 - uShockwave * 1.12) * 8.0, 2.0)) * (1.0 - uShockwave) * 0.14;
           float flatDisp = (radialWave + orgWave + shock) * (1.0 - smoothstep(0.86, 1.0, r0));
 
-          // Billowing pressurized 3D water crests (radial billow tapers cleanly to 0 at apex)
+          // Gentle plump convex water-bubble lobes hugging the rounded dome (smooth bulbous profile!)
           float extrudeEnv = smoothstep(0.02, 0.20, v) * clamp(ext, 0.0, 1.0);
-          float apexSafe = smoothstep(0.03, 0.22, rCurNorm);
-          float radialBillow = (turb - 0.46) * 0.58 * extrudeEnv * apexSafe;
-          float axialBillow = (turb - 0.48) * 0.44 * extrudeEnv;
+          float apexSafe = smoothstep(0.05, 0.28, rCurNorm);
+          float bubbleDisp = (bubbleLobe - 0.34) * 0.28 + (turb - 0.48) * 0.14;
+          float radialBillow = bubbleDisp * extrudeEnv * apexSafe;
+          float axialBillow = ((bubbleLobe - 0.30) * 0.26 + (turb - 0.48) * 0.12) * extrudeEnv;
 
           float rFinal = max(0.0, rCurNorm * R + radialBillow);
           float zFinal = zVortex + axialBillow + flatDisp * (1.0 - extrudeEnv * 0.65);
@@ -246,20 +286,23 @@ export class StargateVfx {
           vFlatUv = flatNorm;
 
           float turbC = 0.0;
+          float bubC = 0.0;
           float zC = 0.0;
-          vec3 localPos = evalSurface(flatNorm, turbC, zC);
+          vec3 localPos = evalSurface(flatNorm, turbC, bubC, zC);
           vTurb = turbC;
+          vBubble = bubC;
           vLocalPos = localPos;
-          vExtrude01 = clamp(zC / 2.2, 0.0, 1.0);
+          vExtrude01 = clamp(zC / 1.9, 0.0, 1.0);
 
           // Smooth Phong-interpolated normal via cartesian finite differences (ZERO flat triangle facets or pole star!)
           vec3 localN = vec3(0.0, 0.0, 1.0);
           if (uVortexExtend > 0.002) {
             float dummyT = 0.0;
+            float dummyB = 0.0;
             float dummyZ = 0.0;
-            float eps = 0.022;
-            vec3 pX = evalSurface(flatNorm + vec2(eps, 0.0), dummyT, dummyZ);
-            vec3 pY = evalSurface(flatNorm + vec2(0.0, eps), dummyT, dummyZ);
+            float eps = 0.024;
+            vec3 pX = evalSurface(flatNorm + vec2(eps, 0.0), dummyT, dummyB, dummyZ);
+            vec3 pY = evalSurface(flatNorm + vec2(0.0, eps), dummyT, dummyB, dummyZ);
             vec3 cN = cross(pX - localPos, pY - localPos);
             if (length(cN) > 1e-6) {
               localN = normalize(cN);
@@ -276,6 +319,7 @@ export class StargateVfx {
         uniform float uTime;
         uniform float uSealProgress;
         uniform float uVortexExtend;
+        uniform float uRetractTaper;
         uniform float uFlowPhase;
         uniform float uShockwave;
         uniform float uShutdown;
@@ -286,6 +330,7 @@ export class StargateVfx {
         varying vec3 vWorldNormal;
         varying float vExtrude01;
         varying float vTurb;
+        varying float vBubble;
 
         ${NOISE_GLSL}
 
@@ -306,14 +351,43 @@ export class StargateVfx {
           float r = length(vFlatUv);
           if (r > 1.005 || uSealProgress <= 0.005) discard;
 
-          // Inward-snapping perimeter energy seal during kawoosh ignition
+          // Inward-snapping frothy perimeter energy seal during kawoosh ignition
           float openHoleR = max(0.0, 1.0 - uSealProgress);
           if (uSealProgress < 0.999 && r < openHoleR) discard;
 
-          // Shutdown radial contraction collapse
-          float collapseRadius = mix(1.02, 0.012, pow(clamp((uShutdown - 0.20) / 0.68, 0.0, 1.0), 2.1));
-          if (uShutdown > 0.20 && r > collapseRadius) discard;
-          if (uShutdown >= 0.96) discard;
+          // Gate Closing (matching BOTH user closing references!):
+          // 1) Bright white-blue flash across the puddle (strongest in center, keeping blue water rim)
+          // 2) An irregular organic ragged hole tears open from the CENTER OUTWARD (like a popping bubble!)
+          // 3) As the ragged hole sweeps across the aperture, small shimmering wisps linger briefly near the rim!
+          float shutdownEdgeGlow = 0.0;
+          float shutdownFlash = 0.0;
+          if (uShutdown > 0.001) {
+            if (uShutdown >= 0.96) discard;
+            // Bright luminous white-blue surge right before the center ruptures (0.0 -> 0.38)
+            float centerFlash = (0.55 + 0.45 * exp(-r * r * 2.8));
+            shutdownFlash = smoothstep(0.0, 0.22, uShutdown) * (1.0 - smoothstep(0.26, 0.52, uShutdown)) * centerFlash;
+
+            if (uShutdown > 0.20) {
+              // Organic multi-scale patchy warp so the expanding rupture is jagged & watery (not a rigid circle)
+              float pLarge = fbm2(vFlatUv * 2.8 + vec2(3.1, -1.7));
+              float pMed = fbm2(vFlatUv * 6.5 + vec2(-2.4, 4.3) + vec2(uShutdown * 0.35, -uShutdown * 0.25));
+              float pSmall = worleyBubble3(vec3(vFlatUv * 5.0 + vec2(1.3, -0.9), uShutdown * 0.5));
+              float orgWarp = (pLarge * 0.50 + pMed * 0.30 + pSmall * 0.20);
+
+              // Combine radial distance r (lowest at center -> center pops FIRST!) with organic patchy lobes
+              // so a ragged central void expands rapidly outward, breaking into lingering outer wisps!
+              float survivalField = r * 0.64 + orgWarp * 0.48;
+
+              // Rapid center-out rupture (0.20 -> 0.64 clears ~85%), then slower fade (0.64 -> 0.95) for lingering wisps!
+              float fastRupture = smoothstep(0.20, 0.62, uShutdown) * 0.88;
+              float slowWisps = smoothstep(0.58, 0.95, uShutdown) * 0.28;
+              float popThresh = fastRupture + slowWisps;
+
+              if (survivalField < popThresh) discard;
+              // Luminous glowing white-cyan foamy rim around the tearing hole and surviving remnant wisps!
+              shutdownEdgeGlow = exp(-abs(survivalField - popThresh) * 20.0) * 1.15 + smoothstep(0.56, 0.86, uShutdown) * 0.65;
+            }
+          }
 
           float dirSign = mix(1.0, -3.0, smoothstep(0.0, 0.28, uShutdown));
           float t = uTime;
@@ -326,84 +400,101 @@ export class StargateVfx {
           vec3 Nflat = normalize(vec3((hC - hX) * 4.3, (hC - hY) * 4.3, 1.0));
           if (!gl_FrontFacing) Nflat.z = -Nflat.z;
 
-          // 2) Smooth Phong-interpolated 3D liquid surface normal + 3D water micro-ripples (ZERO facets!)
+          // 2) Smooth Phong-interpolated 3D bulbous liquid normal + cellular bubble micro-relief!
           vec3 Ngeom = normalize(vWorldNormal);
           if (!gl_FrontFacing) Ngeom = -Ngeom;
 
-          // Continuous 3D water surface detail in unified object space (matches puddle scale smoothly!)
-          vec3 p3 = vLocalPos * 1.15 + vec3(0.0, 0.0, -uFlowPhase * 0.95);
-          float microA = fbm3(p3 * 1.9 + vec3(t * 0.25, -t * 0.20, 0.0));
-          float microB = fbm3(p3 * 3.8 + vec3(-t * 0.30, t * 0.22, 4.1));
-          float waterRip = (microA * 0.6 + microB * 0.4);
+          vec3 p3 = vLocalPos * 1.25 + vec3(0.0, 0.0, -uFlowPhase * 0.95);
+          float microA = fbm3(p3 * 2.1 + vec3(t * 0.25, -t * 0.20, 0.0));
+          float microB = fbm3(p3 * 4.2 + vec3(-t * 0.30, t * 0.22, 4.1));
+          float fineBubbles = worleyBubble3(p3 * 3.8 + vec3(t * 0.35, -t * 0.25, -uFlowPhase * 0.5));
+          float fizzyFoam = worleyBubble3(p3 * 7.8 + vec3(-t * 0.45, t * 0.40, 2.3));
+          float waterRip = (microA * 0.55 + microB * 0.45);
 
-          // Perturb 3D geometric normal with subtle liquid chop so the extruded column gleams like the puddle!
-          vec3 N3d = normalize(Ngeom + vec3(microA - 0.5, microB - 0.5, waterRip - 0.5) * 0.45);
-          float extBlend = smoothstep(0.02, 0.35, vExtrude01);
+          vec3 N3d = normalize(Ngeom + vec3(microA - 0.5, microB - 0.5, fineBubbles - 0.5) * 0.42);
+          float extBlend = smoothstep(0.02, 0.30, vExtrude01);
           vec3 N = normalize(mix(Nflat, N3d, extBlend));
 
           vec3 V = normalize(cameraPosition - vWorldPos);
           float ndotv = abs(dot(N, V));
 
-          // Unified glossy liquid-mercury specular highlights across BOTH puddle & kawoosh!
-          // Crisp, high-contrast facets so cerulean blue troughs stay rich beside silver-white crests.
-          vec3 L1 = normalize(vec3(-0.36, 0.66, 0.66));
-          vec3 L2 = normalize(vec3(0.44, 0.32, 0.84));
+          // Glossy liquid-mercury specular highlights across BOTH puddle & bubbly kawoosh!
+          vec3 L1 = normalize(vec3(-0.34, 0.68, 0.65));
+          vec3 L2 = normalize(vec3(0.42, 0.34, 0.84));
           vec3 L3 = normalize(vec3(-0.08, -0.34, 0.94));
-          float s1 = pow(max(dot(N, normalize(L1 + V)), 0.0), mix(68.0, 42.0, extBlend));
-          float s2 = pow(max(dot(N, normalize(L2 + V)), 0.0), mix(52.0, 34.0, extBlend));
-          float s3 = pow(max(dot(N, normalize(L3 + V)), 0.0), mix(110.0, 62.0, extBlend));
-          float glint = smoothstep(0.32, 0.84, s1 * 0.95 + s2 * 0.78 + s3 * 0.88);
+          float s1 = pow(max(dot(N, normalize(L1 + V)), 0.0), mix(68.0, 36.0, extBlend));
+          float s2 = pow(max(dot(N, normalize(L2 + V)), 0.0), mix(52.0, 30.0, extBlend));
+          float s3 = pow(max(dot(N, normalize(L3 + V)), 0.0), mix(110.0, 56.0, extBlend));
+          float glint = smoothstep(0.30, 0.84, s1 * 0.95 + s2 * 0.78 + s3 * 0.88);
 
-          // Unified subsurface water caustics (seamless from flat disk straight onto the extruded column!)
+          // Subsurface water caustics
           vec3 causticCoord = p3 * 1.45 + vec3(V.xy * 0.14, 0.0);
           float c1 = fbm3(causticCoord + vec3(t * 0.24, -t * 0.26, 0.0));
           float c2 = fbm3(causticCoord * 1.32 - vec3(t * 0.22, t * 0.18, -2.7));
-          float caustic = pow(clamp(1.0 - abs(c1 - c2) * 3.6, 0.0, 1.0), 2.3);
+          float caustic = pow(clamp(1.0 - abs(c1 - c2) * 3.6, 0.0, 1.0), 2.2);
 
-          // ONE SINGLE UNIFIED CERULEAN-BLUE & SILVER-WHITE LIQUID PALETTE (100% continuous!)
-          vec3 edgeDeep = vec3(0.05, 0.18, 0.42);
-          vec3 midWater = vec3(0.12, 0.39, 0.74);
-          vec3 brightAqua = vec3(0.32, 0.70, 0.96);
-          vec3 silverWhite = vec3(0.95, 0.99, 1.0);
+          // Unified cerulean-blue & frothy silver-white water palette matching the reference video!
+          vec3 edgeDeep = vec3(0.05, 0.17, 0.42);
+          vec3 midWater = vec3(0.14, 0.42, 0.76);
+          vec3 brightAqua = vec3(0.38, 0.74, 0.96);
+          vec3 bubbleWhite = vec3(0.94, 0.98, 1.0);
 
           float radialCore = 1.0 - smoothstep(0.0, 0.88, r);
-          float diff = max(dot(N, L1), 0.0) * 0.60 + max(dot(N, L2), 0.0) * 0.42;
-          float surfaceVar = mix(0.36 + hC * 0.58 + radialCore * 0.26, 0.26 + diff * 0.72 + (waterRip - 0.36) * 0.46, extBlend);
+          float diff = max(dot(N, L1), 0.0) * 0.62 + max(dot(N, L2), 0.0) * 0.42;
+          // Deep blue creases between convex bubbles -> rich 3D bubbly readability!
+          float bubbleShade = mix(0.24, 1.0, smoothstep(0.14, 0.78, vBubble * 0.68 + fineBubbles * 0.32));
+          float surfaceVar = mix(
+            0.36 + hC * 0.58 + radialCore * 0.26,
+            (0.22 + diff * 0.74) * bubbleShade + (waterRip - 0.36) * 0.32,
+            extBlend
+          );
 
           vec3 col = mix(edgeDeep, midWater, clamp(surfaceVar, 0.0, 1.0));
-          col = mix(col, brightAqua, clamp(radialCore * 0.34 * (1.0 - extBlend * 0.50) + caustic * 0.30 + extBlend * smoothstep(0.44, 0.80, vTurb * 0.55 + waterRip * 0.55) * 0.52, 0.0, 1.0));
+          col = mix(
+            col,
+            brightAqua,
+            clamp(
+              radialCore * 0.34 * (1.0 - extBlend * 0.52) +
+              caustic * 0.28 +
+              extBlend * smoothstep(0.36, 0.78, vBubble * 0.55 + fineBubbles * 0.45) * 0.56,
+              0.0,
+              1.0
+            )
+          );
 
-          // Glossy white-silver liquid specular crests (smoothly transition into churning foam crests on the column!)
+          // Frothy billowing white sea-foam & effervescent bubbles on the rounded kawoosh crowns + pullback fizz!
           float centerBoost = mix(0.45, 0.96, 1.0 - smoothstep(0.0, 0.82, r));
-          float foamCrest = smoothstep(0.54, 0.84, vTurb * 0.52 + waterRip * 0.52 + caustic * 0.26) * extBlend;
-          float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), 2.5);
+          float bubbleCrown = smoothstep(0.48, 0.84, vBubble * 0.58 + fineBubbles * 0.42) * extBlend;
+          float fizzLayer = smoothstep(0.54, 0.88, fizzyFoam * 0.68 + vTurb * 0.32) * (extBlend * 0.85 + uRetractTaper * 0.65);
+          float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), 2.3);
 
-          col += mix(brightAqua, silverWhite, 0.88) * glint * mix(centerBoost * 0.88, 0.72, extBlend);
-          col = mix(col, silverWhite, clamp(foamCrest * 0.46 + fresnel * extBlend * 0.28, 0.0, 0.78));
-          // Soft luminous energy heart in the middle of the portal (gentle so water detail never blows out)
+          col += mix(brightAqua, bubbleWhite, 0.88) * glint * mix(centerBoost * 0.88, 0.76, extBlend);
+          col = mix(col, bubbleWhite, clamp(bubbleCrown * 0.58 + fizzLayer * 0.48 + fresnel * extBlend * 0.30, 0.0, 0.86));
+
+          // Soft luminous energy heart in the middle of the portal
           col += vec3(0.34, 0.72, 0.98) * exp(-r * r * 5.2) * (0.20 + 0.06 * uVortexExtend) * (1.0 - extBlend * 0.45);
 
-          // Bright leading rim while perimeter ring seals inward
+          // Bright frothy white-blue leading ring while perimeter seals inward (matching reference frames 1-3!)
           if (uSealProgress < 0.999) {
-            float sealEdge = exp(-abs(r - openHoleR) * 26.0);
-            col += silverWhite * sealEdge * 2.4;
+            float sealEdge = exp(-abs(r - openHoleR) * 20.0);
+            float sealFroth = smoothstep(0.35, 0.85, fizzyFoam) * 0.65;
+            col = mix(col, bubbleWhite, clamp(sealEdge * 0.92 + sealFroth * (1.0 - uSealProgress), 0.0, 1.0));
           }
 
-          // Concentric shockwave ripple right as the kawoosh finishes flattening back into the puddle
+          // Concentric shockwave & lingering fizz ripple right as the kawoosh finishes flattening back into the puddle
           float shockRing = exp(-pow((r - uShockwave * 1.12) * 9.5, 2.0)) * (1.0 - uShockwave);
-          col += silverWhite * shockRing * 1.45;
+          float settleFizz = smoothstep(0.58, 0.90, fizzyFoam) * (1.0 - uShockwave) * 0.55;
+          col += bubbleWhite * (shockRing * 1.35 + settleFizz);
 
           // Subtle dark seating collar right against the inner Stargate metal lip
           float collarSeat = smoothstep(1.005, 0.93, r);
           col = col * (0.72 + 0.28 * collarSeat) + vec3(0.28, 0.72, 0.98) * fresnel * 0.24;
 
-          // Shutdown contracting rim + central flash
-          if (uShutdown > 0.20) {
-            float collapseRim = exp(-abs(r - collapseRadius) * 30.0);
-            col += silverWhite * collapseRim * 2.0;
+          // Gate Closing: luminous white-blue flash + glowing foamy rupture rim & lingering wisps
+          if (uShutdown > 0.001) {
+            col = mix(col, bubbleWhite * 1.15, clamp(shutdownFlash * 0.74, 0.0, 0.82));
+            col += mix(brightAqua, bubbleWhite, 0.82) * shutdownEdgeGlow * 1.25;
           }
-          float endFlash = exp(-pow((uShutdown - 0.88) * 14.0, 2.0)) * exp(-r * 8.0);
-          col += silverWhite * endFlash * 2.8;
 
           // Strictly opaque (alpha = 1.0) — nothing behind the Stargate can ever bleed through!
           gl_FragColor = vec4(col, 1.0);
@@ -734,12 +825,27 @@ export class StargateVfx {
       this.horizonUniforms.uShockwave.value = this.shockwaveTimer;
     }
 
-    const shutdownFade = 1.0 - THREE.MathUtils.smoothstep(this.horizonUniforms.uShutdown.value, 0.20, 0.92);
+    const shutdownVal = this.horizonUniforms.uShutdown.value;
+    const shutdownFlashBoost =
+      shutdownVal > 0.001
+        ? THREE.MathUtils.smoothstep(shutdownVal, 0.0, 0.28) *
+          (1.0 - THREE.MathUtils.smoothstep(shutdownVal, 0.30, 0.56))
+        : 0;
+    const shutdownFade = 1.0 - THREE.MathUtils.smoothstep(shutdownVal, 0.34, 0.72);
     const shimmer = 1.0 + Math.sin(elapsed * 3.7) * 0.06 + Math.sin(elapsed * 6.3 + 1.1) * 0.035;
     const puddleEnergy = (this.horizonSealed ? 1.0 : this.horizonUniforms.uSealProgress.value) * shutdownFade;
 
-    this.frontLight.intensity = (puddleEnergy * 8.0 + vortexEnergy * 8.5) * shimmer;
-    this.backLight.intensity = (puddleEnergy * 4.8 + vortexEnergy * 3.5) * shimmer;
-    this.currentGateEnergy = Math.max(puddleEnergy, vortexEnergy);
+    // Brief full-aperture optical bloom flare right at gate closing flash
+    if (!this.kawooshActive && shutdownFlashBoost > 0.02) {
+      this.flashUniforms.uRingRadius.value = 0.0;
+      this.flashUniforms.uIntensity.value = shutdownFlashBoost * 1.45;
+      this.flashMesh.visible = true;
+    } else if (!this.kawooshActive) {
+      this.flashMesh.visible = false;
+    }
+
+    this.frontLight.intensity = (puddleEnergy * 8.0 + vortexEnergy * 8.5 + shutdownFlashBoost * 14.0) * shimmer;
+    this.backLight.intensity = (puddleEnergy * 4.8 + vortexEnergy * 3.5 + shutdownFlashBoost * 8.0) * shimmer;
+    this.currentGateEnergy = Math.max(puddleEnergy, vortexEnergy, shutdownFlashBoost);
   }
 }

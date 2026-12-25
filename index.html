@@ -6,7 +6,7 @@
     <title>Stargate SG-1 — Interactive 3D Milky Way Gate &amp; DHD</title>
     <meta
       name="description"
-      content="Interactive 3D Milky Way Stargate and Dial Home Device (DHD) in a snowy alpine forest with real-time WebGL shaders and procedural audio."
+      content="Interactive 3D Milky Way Stargate and Dial Home Device (DHD) across swappable planetary worlds (Snowy Forest, Abydos Desert, Alien Jungle, SGC Bunker) with real-time WebGL shaders and audio."
     />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='26' fill='none' stroke='%23ff7a18' stroke-width='6'/><circle cx='32' cy='32' r='16' fill='%231ea7ff' opacity='0.85'/></svg>" />
   </head>
@@ -19,7 +19,10 @@
         <div class="hud-brand-row">
           <div class="hud-title-group">
             <h1>STARGATE SG-1</h1>
-            <span id="scene-badge" class="hud-scene-badge">Snowy Forest</span>
+            <label class="scene-select-wrap" for="scene-select">
+              <span class="sr-only">World Environment</span>
+              <select id="scene-select" class="hud-scene-select" title="Switch 3D planetary world environment"></select>
+            </label>
           </div>
           <span id="gate-status-badge" class="status-badge status-idle">IDLE</span>
         </div>

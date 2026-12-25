@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STARGATE_DEPTH } from '../src/scene/stargate';
+import { createEnvironments } from '../src/scene/environments';
 import stargateSrc from '../src/scene/stargate.ts?raw';
 import vfxSrc from '../src/scene/vfx.ts?raw';
 
@@ -25,5 +26,22 @@ describe('3D material & geometry invariants', () => {
     expect(matBlock).toContain('transparent: false');
     expect(matBlock).toContain('depthWrite: true');
     expect(matBlock).toContain('gl_FragColor = vec4(col, 1.0);');
+  });
+
+  // Verifies all swappable planetary worlds expose 5 camera presets and keep the gate/DHD sanctuary flat.
+  it('registers all four swappable environments with valid presets and flat gate clearings', () => {
+    const envs = createEnvironments();
+    expect(envs.map((e) => e.id)).toEqual([
+      'snowy-forest',
+      'abydos-desert',
+      'alien-jungle',
+      'sgc-bunker',
+    ]);
+    for (const env of envs) {
+      expect(env.cameraPresets.map((p) => p.id)).toEqual(['dhd', 'front', 'side', 'chevron', 'aerial']);
+      expect(Math.abs(env.sampleGroundHeight(0, 0))).toBeLessThan(0.05);
+      expect(Math.abs(env.sampleGroundHeight(0, 7.65))).toBeLessThan(0.05);
+      expect(env.cameraBounds.maxRadius).toBeGreaterThan(10);
+    }
   });
 });

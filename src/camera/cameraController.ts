@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { CameraPreset } from '../scene/environments/types';
-import { sampleSnowTerrainHeight } from '../scene/environments/snowyForest';
+import type { CameraPreset, EnvironmentCameraBounds } from '../scene/environments/types';
 
 /**
  * Smooth dual-mode movable camera:
@@ -30,14 +29,20 @@ export class CameraController {
   private readonly tmpMove = new THREE.Vector3();
 
   private readonly onPresetChange?: (presetId: string | null) => void;
+  private bounds: EnvironmentCameraBounds;
+  private sampleGroundHeight: (x: number, z: number) => number;
 
   constructor(
     camera: THREE.PerspectiveCamera,
     domElement: HTMLElement,
     presets: readonly CameraPreset[],
+    bounds: EnvironmentCameraBounds,
+    sampleGroundHeight: (x: number, z: number) => number,
     onPresetChange?: (presetId: string | null) => void,
   ) {
     this.camera = camera;
+    this.bounds = bounds;
+    this.sampleGroundHeight = sampleGroundHeight;
     this.onPresetChange = onPresetChange;
 
     this.controls = new OrbitControls(camera, domElement);
@@ -47,7 +52,7 @@ export class CameraController {
     this.controls.panSpeed = 0.75;
     this.controls.zoomSpeed = 0.85;
     this.controls.minDistance = 0.85;
-    this.controls.maxDistance = 42;
+    this.controls.maxDistance = bounds.maxRadius;
     this.controls.maxPolarAngle = Math.PI * 0.495;
 
     for (const p of presets) {
@@ -66,6 +71,22 @@ export class CameraController {
     });
 
     this.applyPresetImmediate('dhd');
+  }
+
+  public setEnvironmentConfig(
+    presets: readonly CameraPreset[],
+    bounds: EnvironmentCameraBounds,
+    sampleGroundHeight: (x: number, z: number) => number,
+  ): void {
+    this.presets.clear();
+    for (const p of presets) {
+      this.presets.set(p.id, p);
+    }
+    this.bounds = bounds;
+    this.sampleGroundHeight = sampleGroundHeight;
+    this.controls.maxDistance = bounds.maxRadius;
+    const targetPreset = this.activePresetId && this.presets.has(this.activePresetId) ? this.activePresetId : 'dhd';
+    this.applyPresetImmediate(targetPreset);
   }
 
   public setKeyState(code: string, down: boolean): void {
@@ -169,20 +190,33 @@ export class CameraController {
       }
     }
 
-    // Prevent camera from clipping below the snowy terrain or wandering past the alpine boundary
+    // Prevent camera from clipping below terrain or escaping the active environment bounds
+    if (this.bounds.minX !== undefined) {
+      this.camera.position.x = Math.max(this.bounds.minX, this.camera.position.x);
+    }
+    if (this.bounds.maxX !== undefined) {
+      this.camera.position.x = Math.min(this.bounds.maxX, this.camera.position.x);
+    }
+    if (this.bounds.minZ !== undefined) {
+      this.camera.position.z = Math.max(this.bounds.minZ, this.camera.position.z);
+    }
+    if (this.bounds.maxZ !== undefined) {
+      this.camera.position.z = Math.min(this.bounds.maxZ, this.camera.position.z);
+    }
+
     const rDist = Math.hypot(this.camera.position.x, this.camera.position.z);
-    if (rDist > 42) {
-      const s = 42 / rDist;
+    if (rDist > this.bounds.maxRadius) {
+      const s = this.bounds.maxRadius / rDist;
       this.camera.position.x *= s;
       this.camera.position.z *= s;
     }
 
-    const groundY = sampleSnowTerrainHeight(this.camera.position.x, this.camera.position.z);
+    const groundY = this.sampleGroundHeight(this.camera.position.x, this.camera.position.z);
     if (this.camera.position.y < groundY + 0.55) {
       this.camera.position.y = groundY + 0.55;
     }
-    if (this.camera.position.y > 26) {
-      this.camera.position.y = 26;
+    if (this.camera.position.y > this.bounds.maxY) {
+      this.camera.position.y = this.bounds.maxY;
     }
 
     this.controls.update();

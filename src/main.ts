@@ -20,6 +20,9 @@ interface StargateDebugHandle {
   closeOrAbort: () => void;
   setCameraPreset: (id: string) => void;
   getCameraPosition: () => [number, number, number];
+  setEnvironment: (id: string) => boolean;
+  getEnvironmentId: () => string;
+  getEnvironmentIds: () => string[];
   setSpeedMultiplier: (m: number) => void;
   getDhdKeyScreenCoords: (glyphId: number) => { x: number; y: number } | null;
   getDhdDomeScreenCoords: () => { x: number; y: number } | null;
@@ -81,13 +84,21 @@ function bootstrap(): void {
 
   const textures = createProceduralTextures();
 
-  // --- 3. SWAPPABLE ENVIRONMENT (Snowy Forest default) ---
+  // --- 3. SWAPPABLE PLANETARY ENVIRONMENTS (Snowy Forest default) ---
   const environments = createEnvironments();
-  const activeEnv: SceneEnvironment = environments[0];
+  let activeEnv: SceneEnvironment = environments[0];
   activeEnv.mount(scene, textures);
 
-  const sceneBadge = document.getElementById('scene-badge');
-  if (sceneBadge) sceneBadge.textContent = activeEnv.name;
+  const sceneSelect = document.getElementById('scene-select') as HTMLSelectElement | null;
+  if (sceneSelect) {
+    for (const env of environments) {
+      const opt = document.createElement('option');
+      opt.value = env.id;
+      opt.textContent = env.name;
+      sceneSelect.appendChild(opt);
+    }
+    sceneSelect.value = activeEnv.id;
+  }
 
   // --- 4. HERO 3D MODELS & VFX ---
   const stargate = new StargateModel(textures);
@@ -103,6 +114,15 @@ function bootstrap(): void {
   dhd.group.rotation.y = activeEnv.placement.dhdRotationY;
   dhd.group.scale.setScalar(1.08);
   scene.add(dhd.group);
+
+  const syncHeroPropsForEnvironment = (env: SceneEnvironment): void => {
+    const isSnow = env.id === 'snowy-forest';
+    stargate.setSnowVisible(isSnow);
+    dhd.setSnowVisible(isSnow);
+    // SGC Bunker supplies its own steel gate clamp & embarkation ramp instead of the off-world stone pedestal
+    stargate.setPedestalVisible(env.id !== 'sgc-bunker');
+  };
+  syncHeroPropsForEnvironment(activeEnv);
 
   // --- 5. ACE-STEP 1.5 SAMPLE-BACKED WEB AUDIO ENGINE ---
   const audio = new StargateAudioEngine();
@@ -227,10 +247,23 @@ function bootstrap(): void {
   });
 
   // --- 8. MOVABLE CAMERA CONTROLLER ---
+  const syncCameraPresetLabels = (env: SceneEnvironment): void => {
+    for (const btn of camButtons) {
+      const preset = env.cameraPresets.find((p) => p.id === btn.dataset.preset);
+      if (preset) {
+        btn.textContent = preset.label;
+      }
+    }
+  };
+
+  syncCameraPresetLabels(activeEnv);
+
   const cameraController = new CameraController(
     camera,
     canvas,
     activeEnv.cameraPresets,
+    activeEnv.cameraBounds,
+    (x, z) => activeEnv.sampleGroundHeight(x, z),
     (activeId) => {
       // Clear stale hover readout when switching viewpoints
       dhd.setHoveredObject(null);
@@ -243,6 +276,40 @@ function bootstrap(): void {
       }
     },
   );
+
+  const switchEnvironment = (envId: string): boolean => {
+    const nextEnv = environments.find((e) => e.id === envId);
+    if (!nextEnv) return false;
+    if (nextEnv === activeEnv) return true;
+
+    activeEnv.dispose(scene);
+    activeEnv = nextEnv;
+    activeEnv.mount(scene, textures);
+
+    stargate.group.position.set(...activeEnv.placement.gatePosition);
+    stargate.group.rotation.y = activeEnv.placement.gateRotationY;
+    dhd.group.position.set(...activeEnv.placement.dhdPosition);
+    dhd.group.rotation.y = activeEnv.placement.dhdRotationY;
+    syncHeroPropsForEnvironment(activeEnv);
+
+    syncCameraPresetLabels(activeEnv);
+    cameraController.setEnvironmentConfig(
+      activeEnv.cameraPresets,
+      activeEnv.cameraBounds,
+      (x, z) => activeEnv.sampleGroundHeight(x, z),
+    );
+    if (sceneSelect && sceneSelect.value !== activeEnv.id) {
+      sceneSelect.value = activeEnv.id;
+    }
+    return true;
+  };
+
+  if (sceneSelect) {
+    sceneSelect.addEventListener('change', () => {
+      switchEnvironment(sceneSelect.value);
+      sceneSelect.blur();
+    });
+  }
 
   // --- 9. DHD 3D RAYCAST INTERACTION (Hover + Click vs Orbit Drag) ---
   const raycaster = new THREE.Raycaster();
@@ -460,6 +527,9 @@ function bootstrap(): void {
     closeOrAbort: () => dialController.abortOrClose(),
     setCameraPreset: (id: string) => cameraController.applyPresetImmediate(id),
     getCameraPosition: () => [camera.position.x, camera.position.y, camera.position.z],
+    setEnvironment: (id: string) => switchEnvironment(id),
+    getEnvironmentId: () => activeEnv.id,
+    getEnvironmentIds: () => environments.map((e) => e.id),
     setSpeedMultiplier: (m: number) => {
       speedMultiplier = Math.max(0.2, Math.min(12, m));
     },

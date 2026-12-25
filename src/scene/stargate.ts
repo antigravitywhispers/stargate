@@ -57,6 +57,8 @@ export class StargateModel {
   public readonly chevrons: ChevronAssembly[] = [];
 
   private readonly topChevronLight: THREE.PointLight;
+  private readonly pedestalGroup = new THREE.Group();
+  private readonly snowGroup = new THREE.Group();
   private innerRingAngleRad = 0;
 
   constructor(textures: ProceduralTextureSet) {
@@ -477,8 +479,10 @@ export class StargateModel {
       metalness: 0.04,
     });
 
-    const pedestalGroup = new THREE.Group();
+    const pedestalGroup = this.pedestalGroup;
     pedestalGroup.name = 'StonePedestal';
+    this.snowGroup.name = 'PedestalSnow';
+    pedestalGroup.add(this.snowGroup);
 
     // Broad circular megalithic dais
     const daisGeo = new THREE.CylinderGeometry(3.85, 4.35, 0.56, 24);
@@ -511,7 +515,7 @@ export class StargateModel {
       cap.position.set(sx * 2.75, 1.06, 0);
       cap.rotation.z = sx * -0.18;
       cap.receiveShadow = true;
-      pedestalGroup.add(cap);
+      this.snowGroup.add(cap);
     }
 
     // Threshold platform right at inner aperture bottom
@@ -543,12 +547,20 @@ export class StargateModel {
             dir * (1.28 + s * 0.52),
           );
           drift.receiveShadow = true;
-          pedestalGroup.add(drift);
+          this.snowGroup.add(drift);
         }
       }
     }
 
     this.group.add(pedestalGroup);
+  }
+
+  public setSnowVisible(visible: boolean): void {
+    this.snowGroup.visible = visible;
+  }
+
+  public setPedestalVisible(visible: boolean): void {
+    this.pedestalGroup.visible = visible;
   }
 
   /**

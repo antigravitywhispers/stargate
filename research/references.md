@@ -57,3 +57,15 @@ Two independent isolated reference archives downloaded locally under `research/r
 - [dhd-design.md](dhd-design.md)
 - [vfx-shaders.md](vfx-shaders.md)
 - [audio-sfx.md](audio-sfx.md)
+
+---
+
+## User-Provided Direct SG-1 Episode Video References
+
+| Effect | Uploaded Clip | Key Visual & Audio Takeaways Used |
+|---|---|---|
+| **Kawoosh Eruption & SFX** | `PXL_20261225_044727792.TS.mp4` (`3.13s`, SGC Front) | Blazing frothy white-blue inward seal → wide, plump, **rounded bulbous dome-plume** covered in multi-scale billowing cellular water bubbles & white sea-foam over cerulean troughs → fizzy settling into concentric puddle ripples. Audio: rising watery burst ignition → deep sub-bass bubbling waterfall eruption → smooth descending watery suction pullback. |
+| **Gate Closing (Close-Up)** | `PXL_20261225_045220396.TS.mp4` (`1.87s`) | Blinding white-blue full-aperture flash followed by abrupt irregular patchy vanish with small shimmering remnants lingering ~200–300ms. Audio: airy vapor shimmer flash → gentle hollow watery vacuum exhale (no metallic crash). |
+| **Gate Closing (Wide Unobstructed)** | `PXL_20261225_045917821.TS.mp4` (`1.93s`) | Full unobstructed Stargate view showing luminous center flash immediately rupturing into a **ragged organic center-out hole** expanding rapidly toward the outer ring with a bright foamy rim before outer wisps wink out. |
+| **Off-World DHD Dialing** | `PXL_20261225_050352062.TS.mp4` (`4.03s`) | Warm reverberant DHD key press chimes and bassy resonant central dome power-surge thump transitioning immediately into the kawoosh. |
+

@@ -26,7 +26,11 @@ Unlike traditional 3D sites that download large `.glb` or `.gltf` binary model f
 
 - **Stargate Ring & Chevrons** (`src/scene/stargate.ts`): Built mathematically from Three.js primitives (`RingGeometry`, `CylinderGeometry`, `ExtrudeGeometry`, `BoxGeometry`) using canonical Milky Way proportions (`6.7 m` outer diameter, `5.03 m` inner aperture, 39 recessed glyph bays, 9 three-part articulated chevrons, and a weathered stone pedestal hiding Chevrons 8 and 9).
 - **Dial Home Device (DHD)** (`src/scene/dhd.ts`): Constructed from a fluted pedestal, tilted 32-degree bronze-and-naquadah saucer, 38 individually raycast-clickable beveled glyph keys arranged in two staggered concentric rings, and a central translucent ruby dome.
-- **Swappable Environment** (`src/scene/environments/snowyForest.ts` & `types.ts`): Isolated behind a `SceneEnvironment` interface so new worlds (desert, jungle, Stargate Command bunker) can be swapped in without touching the gate or dialing logic. The snowy forest uses `THREE.InstancedMesh` to render dozens of snow-capped pines and rocks in minimal Graphics Processing Unit (GPU) draw calls, plus a procedural twilight aurora sky dome and falling snow particles.
+- **Swappable Planetary Environments** (`src/scene/environments/`): Isolated behind a `SceneEnvironment` interface (`types.ts`) with a live switcher in the top-left HUD so users can jump between four procedural worlds on the fly without interrupting the gate or dialing state:
+  - **Snowy Forest** (`snowyForest.ts`): Instanced multi-tier snow-capped pines, frosted boulders, twilight aurora sky dome, and GPU falling snow.
+  - **Abydos Desert** (`abydosDesert.ts`): Rolling Saharan sand dunes beneath twin Abydos moons, weathered obelisks, blowing sand motes, and a monumental sandstone **Great Pyramid** with a gleaming golden pyramidion capstone and companion skyline pyramids.
+  - **Alien Jungle** (`alienJungle.ts`): Lush instanced tropical canopy trees, giant fern rosettes, mossy ancient ruins, bioluminescent mushrooms, a looming alien gas giant, and drifting fireflies.
+  - **Stargate Command (SGC) Bunker** (`sgcBunker.ts`): Enclosed Cheyenne Mountain Level 28 concrete gateroom featuring rear steel blast doors with hazard striping, a grated steel embarkation ramp, overhead I-beam trusses, an elevated angled ballistic-glass Control Room with illuminated dialing screens, and wormhole-active pulsing warning beacons.
 - **Procedural Canvas Textures & Image-Based Lighting** (`src/scene/textures.ts` & `src/main.ts`): Brushed dark naquadah metal roughness/bump maps, carved stone flagstone tiles, all 39 crisp Milky Way constellation glyphs (drawn from vector coordinates in `src/data/glyphs.ts`), and soft glow sprites are painted onto off-screen `<canvas>` elements at load time. A `THREE.PMREMGenerator` + `RoomEnvironment` supplies prefiltered environment reflections so metallic PBR surfaces catch realistic highlights.
 
 **Why procedural?** Total JavaScript + CSS payload is only ~166 KB gzipped, startup is near-instant, and every proportion (chevron articulation, glyph spacing, DHD key glow) can be animated directly in code.
@@ -47,7 +51,7 @@ The wormhole opening ("kawoosh") and shimmering Event Horizon ("puddle") live in
 
 - **3D Raycasting (`src/main.ts`):** Pointer moves and clicks cast a ray from the camera through the cursor onto the DHD's 38 key meshes and central ruby dome, highlighting hovered glyphs and queuing clicks cleanly into the dialer.
 - **Dialing State Machine (`src/controller/dialController.ts`):** Pure TypeScript finite-state machine (`IDLE → DIALING_SPIN → CHEVRON_LOCK → KAWOOSH → ACTIVE → SHUTDOWN`) that handles alternating clockwise/counter-clockwise inner-ring rotation, Chevron 7 locking animation, preset address auto-dialing, a direct **Kawoosh** preview button (`K`), and wormhole shutdown.
-- **Camera System (`src/camera/cameraRig.ts`):** Wraps Three.js `OrbitControls` (drag to orbit, scroll to zoom, right-drag to pan, constrained above ground level) with smooth damped transitions between 5 curated camera presets (`1–5` keys).
+- **Camera System (`src/camera/cameraController.ts`):** Wraps Three.js `OrbitControls` (drag to orbit, scroll to zoom, right-drag to pan, dynamically clamped to each world's terrain elevation and indoor/outdoor bounds) with smooth damped transitions between 5 curated camera presets (`1–5` keys).
 
 ---
 
@@ -79,8 +83,8 @@ stargate/
 │   │   ├── dhd.ts              # Procedural 3D DHD with 38 clickable keys + ruby dome
 │   │   ├── vfx.ts              # Unified GLSL Event Horizon + Kawoosh liquid shader & spray
 │   │   ├── textures.ts         # Off-screen canvas procedural PBR & glyph textures
-│   │   └── environments/       # Swappable worlds (snowyForest.ts + types.ts)
-│   ├── camera/cameraRig.ts     # OrbitControls + 5 damped camera presets
+│   │   └── environments/       # Swappable worlds (snowyForest, abydosDesert, alienJungle, sgcBunker)
+│   ├── camera/cameraController.ts # OrbitControls, per-world bounds & 5 damped camera presets
 │   └── audio/stargateAudio.ts  # Web Audio API sample engine
 ├── tests/                      # Vitest unit/invariant tests + headless Firefox E2E suite
 ├── research/references.md      # Curated visual & audio reference catalog

@@ -56,7 +56,7 @@
       "durationSec": 4.4,
       "sizeKB": 69.8,
       "loop": false,
-      "source": "ElevenLabs SFX v2"
+      "source": "ElevenLabs SFX v2 (user-reference matched bubbly kawoosh) + Freesound CC0 underwater blast & water rush"
     },
     "event_horizon_loop": {
       "file": "event_horizon_loop.mp3",
@@ -70,7 +70,7 @@
       "durationSec": 2.4,
       "sizeKB": 38.4,
       "loop": false,
-      "source": "ElevenLabs SFX v2"
+      "source": "ElevenLabs SFX v2 (user-reference matched airy flash + watery vacuum dissipation)"
     },
     "dial_fail": {
       "file": "dial_fail.mp3",

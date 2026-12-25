@@ -1,17 +1,12 @@
 import * as THREE from 'three';
 import type { ProceduralTextureSet } from '../textures';
-import type { CameraPreset, EnvironmentPlacement, SceneEnvironment } from './types';
-
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+import type {
+  CameraPreset,
+  EnvironmentCameraBounds,
+  EnvironmentPlacement,
+  SceneEnvironment,
+} from './types';
+import { disposeEnvironmentRoot, mulberry32 } from './utils';
 
 /** Smooth deterministic terrain elevation function with a flat clearing around Gate & DHD */
 export function sampleSnowTerrainHeight(x: number, z: number): number {
@@ -50,6 +45,15 @@ export class SnowyForestEnvironment implements SceneEnvironment {
     dhdPosition: [0.0, 0, 7.65],
     dhdRotationY: 0,
   };
+
+  public readonly cameraBounds: EnvironmentCameraBounds = {
+    maxRadius: 42,
+    maxY: 26,
+  };
+
+  public sampleGroundHeight(x: number, z: number): number {
+    return sampleSnowTerrainHeight(x, z);
+  }
 
   public readonly cameraPresets: readonly CameraPreset[] = [
     {
@@ -543,6 +547,10 @@ export class SnowyForestEnvironment implements SceneEnvironment {
 
   public dispose(scene: THREE.Scene): void {
     scene.remove(this.root);
+    disposeEnvironmentRoot(this.root);
+    this.snowUniforms = null;
+    this.skyUniforms = null;
+    this.moonLight = null;
     scene.fog = this.prevFog;
     scene.background = this.prevBg;
   }

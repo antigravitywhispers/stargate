@@ -91,7 +91,7 @@ body,
 
 .hud-title-group {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
 }
 
@@ -100,15 +100,42 @@ body,
   font-weight: 750;
   letter-spacing: 0.14em;
   color: #f4f8ff;
+  white-space: nowrap;
 }
 
-.hud-scene-badge {
+.scene-select-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.hud-scene-select {
   font-size: 0.68rem;
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
-  background: rgba(157, 178, 204, 0.12);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: #dce9fa;
+  background: rgba(157, 178, 204, 0.15);
+  border: 1px solid rgba(130, 170, 215, 0.32);
   padding: 2px 7px;
   border-radius: 999px;
+  cursor: pointer;
+  outline: none;
+  max-width: 132px;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.hud-scene-select:hover {
+  background: rgba(157, 178, 204, 0.26);
+  border-color: rgba(160, 204, 250, 0.56);
+}
+
+.hud-scene-select:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 1px;
+}
+
+.hud-scene-select option {
+  background: #0d1624;
+  color: #edf4ff;
 }
 
 .status-badge {

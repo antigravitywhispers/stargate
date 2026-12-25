@@ -15,9 +15,18 @@ export interface EnvironmentPlacement {
   dhdRotationY: number;
 }
 
+export interface EnvironmentCameraBounds {
+  maxRadius: number;
+  maxY: number;
+  minX?: number;
+  maxX?: number;
+  minZ?: number;
+  maxZ?: number;
+}
+
 /**
- * Modular swappable scene contract so new planetary worlds (e.g., Abydos Desert,
- * Chulak Woodland, SGC Gate Room, Glacial Cavern) can plug directly into the app.
+ * Modular swappable scene contract so planetary worlds (Snowy Forest, Abydos Desert,
+ * Alien Jungle, SGC Bunker) plug directly into the renderer and camera rig.
  */
 export interface SceneEnvironment {
   readonly id: string;
@@ -25,7 +34,9 @@ export interface SceneEnvironment {
   readonly description: string;
   readonly placement: EnvironmentPlacement;
   readonly cameraPresets: readonly CameraPreset[];
+  readonly cameraBounds: EnvironmentCameraBounds;
 
+  sampleGroundHeight(x: number, z: number): number;
   mount(scene: THREE.Scene, textures: ProceduralTextureSet): void;
   update(dt: number, elapsed: number, gateEnergy: number): void;
   dispose(scene: THREE.Scene): void;
