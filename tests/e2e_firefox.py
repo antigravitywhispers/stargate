@@ -337,13 +337,49 @@ def main() -> int:
         assert st_active["phase"] == "ACTIVE", f"Expected ACTIVE wormhole, got {st_active}"
         assert st_active["activeDestination"] == "Abydos", f"Expected Abydos, got {st_active}"
 
-        # 4. Capture Active Event Horizon from Front view + Aerial Forest view
+        # 4. Capture Active Event Horizon from Front view + verify opacity (no dark green pine bleed-through!)
         client.execute_js("window.__stargateApp.setCameraPreset('front');")
         time.sleep(0.6)
         s4 = SHOT_DIR / "04_event_horizon_front.png"
         client.screenshot(s4)
         assert_non_blank_screenshot(s4)
-        print("[PASS] 04_event_horizon_front.png captured with active shimmering Event Horizon (Abydos)")
+
+        # Opacity invariant: sample interior of active event horizon in front view — must be solidly blue/cyan-white
+        img4 = Image.open(s4).convert("RGB")
+        cx, cy = img4.width // 2 - 40, img4.height // 2 - 20
+        blues = []
+        for dy in range(-50, 51, 10):
+            for dx in range(-50, 51, 10):
+                r, g, b = img4.getpixel((cx + dx, cy + dy))
+                assert b > r + 15 or (r > 180 and g > 200 and b > 220), (
+                    f"Non-wormhole pixel leaked through event horizon at ({cx+dx},{cy+dy}): rgb=({r},{g},{b})"
+                )
+                blues.append(b)
+        print(f"[PASS] 04_event_horizon_front.png verified 100% opaque blue/silver puddle (avg B={sum(blues)/len(blues):.1f})")
+
+        # Verify all ACE-Step audio clips in manifest.json are served cleanly with HTTP 200
+        audio_ok = client.execute_js(
+            """
+            const done = arguments[arguments.length - 1];
+            fetch('./audio/manifest.json').then(r => r.json()).then(async m => {
+              const results = [];
+              for (const [id, info] of Object.entries(m.clips || {})) {
+                const res = await fetch('./audio/' + info.file);
+                const buf = await res.arrayBuffer();
+                results.push({ id, ok: res.ok, bytes: buf.byteLength });
+              }
+              return results;
+            });
+            """
+        )
+        # Fallback synchronous check via urllib on local HTTP server
+        import urllib.request
+        m_data = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{http_port}/audio/manifest.json").read())
+        assert len(m_data.get("clips", {})) >= 11, f"Expected >=11 ACE-Step audio clips, got {m_data}"
+        for cid, info in m_data["clips"].items():
+            raw = urllib.request.urlopen(f"http://127.0.0.1:{http_port}/audio/{info['file']}").read()
+            assert len(raw) > 2000, f"Audio clip {cid} too small ({len(raw)} bytes)"
+        print(f"[PASS] Verified all {len(m_data['clips'])} ACE-Step MP3 clips served cleanly via HTTP 200")
 
         # 5. Ultrawide / short desktop viewport check (1600x600) — check HUD bounds for zero overlap
         client.set_viewport(1600, 600)

@@ -43,6 +43,7 @@ export interface ChevronAssembly {
   lockingHead: THREE.Group;
   crystalMat: THREE.MeshStandardMaterial;
   haloSprite: THREE.Sprite;
+  haloSpriteBack: THREE.Sprite;
   haloMat: THREE.SpriteMaterial;
   emissiveLevel: number;
   targetEmissive: number;
@@ -414,19 +415,25 @@ export class StargateModel {
       outerJewel.position.set(0, 0.195, 0);
       lockingHead.add(outerJewel);
 
-      // Additive warm glow sprite on front face when lit
+      // Additive warm glow sprites placed cleanly IN FRONT of and BEHIND the chevron V-crystal
+      // (crystal front face sits at z = +(STARGATE_DEPTH + 0.225)/2 = +0.3825m, so +0.44m sits cleanly proud)
       const haloMat = new THREE.SpriteMaterial({
         map: textures.glowHaloMap,
-        color: 0xff7c1a,
+        color: 0xff8220,
         transparent: true,
         opacity: 0,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
       const haloSprite = new THREE.Sprite(haloMat);
-      haloSprite.position.set(0, 0.02, STARGATE_DEPTH * 0.62);
-      haloSprite.scale.set(0.95, 0.95, 1);
+      haloSprite.position.set(0, -0.02, STARGATE_DEPTH * 0.5 + 0.17);
+      haloSprite.scale.set(0.84, 0.84, 1);
       lockingHead.add(haloSprite);
+
+      const haloSpriteBack = new THREE.Sprite(haloMat);
+      haloSpriteBack.position.set(0, -0.02, -(STARGATE_DEPTH * 0.5 + 0.17));
+      haloSpriteBack.scale.set(0.84, 0.84, 1);
+      lockingHead.add(haloSpriteBack);
 
       root.add(lockingHead);
       this.ringCenterGroup.add(root);
@@ -438,6 +445,7 @@ export class StargateModel {
         lockingHead,
         crystalMat,
         haloSprite,
+        haloSpriteBack,
         haloMat,
         emissiveLevel: 0,
         targetEmissive: 0,
@@ -608,9 +616,10 @@ export class StargateModel {
         THREE.MathUtils.clamp(0.32 + effective * 0.24, 0.32, 0.72),
         THREE.MathUtils.clamp(effective * 0.08, 0.0, 0.16),
       );
-      ch.haloMat.opacity = THREE.MathUtils.clamp(effective * 0.62, 0, 0.85);
-      const s = 0.85 + effective * 0.35;
+      ch.haloMat.opacity = THREE.MathUtils.clamp(effective * 0.68, 0, 0.88);
+      const s = 0.72 + effective * 0.30;
       ch.haloSprite.scale.set(s, s, 1);
+      ch.haloSpriteBack.scale.set(s, s, 1);
     }
 
     // Drive warm light at top chevron

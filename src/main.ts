@@ -103,8 +103,9 @@ function bootstrap(): void {
   dhd.group.scale.setScalar(1.08);
   scene.add(dhd.group);
 
-  // --- 5. PROCEDURAL WEB AUDIO ENGINE ---
+  // --- 5. ACE-STEP 1.5 SAMPLE-BACKED WEB AUDIO ENGINE ---
   const audio = new StargateAudioEngine();
+  audio.preload();
 
   // --- 6. HUD ELEMENTS ---
   const statusBadge = document.getElementById('gate-status-badge')!;
