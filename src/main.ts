@@ -684,11 +684,12 @@ function bootstrap(): void {
     renderer.render(scene, camera);
   };
 
-  // Render first frame immediately for snappy time-to-first-paint, then pre-warm hidden VFX shaders
-  // right away so the very first wormhole activation has ZERO GLSL compilation hitch!
+  // Render first frame immediately for snappy time-to-first-paint, then pre-warm hidden VFX & cached
+  // Easter egg visitor/Ring Transporter shaders right away so first activation & travel have ZERO compile hitch!
   renderer.render(scene, camera);
   window.setTimeout(() => {
     vfx.prewarm(renderer, scene, camera);
+    easterEggs.prewarm(renderer, scene, camera);
   }, 60);
 
   requestAnimationFrame(animate);

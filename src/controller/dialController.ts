@@ -495,9 +495,11 @@ export class DialController {
       case 'CHEVRON_CASCADE': {
         this.phaseElapsed += dt;
         const isIncoming = this.cascadeIncomingLabel !== null;
-        // 7 chevrons flash rapidly over ~2.70s (2.85s for incoming to match the 2.87s "Unscheduled off-world activation!" clip)
-        const stepSec = isIncoming ? 0.36 : 0.34;
-        const totalDur = isIncoming ? 2.85 : 2.70;
+        // Outgoing Force Kawoosh: brisk ~2.70s rapid chevron flash cascade.
+        // Incoming visitors: play "Unscheduled off-world activation!" then all 7 chevron lock clips
+        // back-to-back cleanly without overlap (~1.48s per chevron 1..6 + 2.1s for 7th chevron = ~11.0s total).
+        const stepSec = isIncoming ? 1.48 : 0.34;
+        const totalDur = isIncoming ? 11.0 : 2.70;
         const targetCount = Math.min(7, Math.floor(this.phaseElapsed / stepSec) + 1);
 
         while (this.cascadeLitCount < targetCount) {
@@ -512,10 +514,7 @@ export class DialController {
           } else {
             this.hooks.setTopChevronFlash(1.1);
           }
-          // For outgoing rapid activation play the chevron lock clicks; for incoming Easter eggs keep Walter's off-world klaxon clean!
-          if (!isIncoming) {
-            this.hooks.playChevronLock(isSeventh);
-          }
+          this.hooks.playChevronLock(isSeventh);
           this.statusMessage = this.cascadeIncomingLabel
             ? `Incoming wormhole! Chevron ${c} locked — ${this.cascadeIncomingLabel}`
             : isSeventh

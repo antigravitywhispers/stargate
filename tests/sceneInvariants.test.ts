@@ -44,6 +44,7 @@ describe('3D material & geometry invariants', () => {
     expect(prewarmBlock).toContain('this.sprayPoints.visible = true');
     expect(prewarmBlock).toContain('renderer.compile(scene, camera)');
     expect(mainSrc).toContain('vfx.prewarm(renderer, scene, camera)');
+    expect(mainSrc).toContain('easterEggs.prewarm(renderer, scene, camera)');
     // Ensure prewarm is NOT accidentally re-invoked every frame inside animate()
     const animateBody = mainSrc.slice(
       mainSrc.indexOf('const animate ='),

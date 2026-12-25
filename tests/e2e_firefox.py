@@ -570,13 +570,13 @@ def main() -> int:
             me, se = assert_non_blank_screenshot(ep)
             print(f"[PASS] {shot_name} ({kind} Easter egg paused on Stargate pad) rendered (mean={me:.1f}, std={se:.1f})")
             if kind == "cat":
-                # Also advance cat to the Ring Transporter pad & capture the 5 rising golden Transport Rings!
+                # Also advance cat out into the snow & capture the 5 stepped dark-gunmetal SG-1 Transport Rings!
                 client.execute_js("window.__stargateApp.setSpeedMultiplier(6.0);")
-                time.sleep(1.30)
+                time.sleep(1.12)
                 ep_rings = SHOT_DIR / "13b_easter_egg_cat_rings.png"
                 client.screenshot(ep_rings)
                 mr, sr = assert_non_blank_screenshot(ep_rings)
-                print(f"[PASS] 13b_easter_egg_cat_rings.png (Cat inside active Ring Transporter) rendered (mean={mr:.1f}, std={sr:.1f})")
+                print(f"[PASS] 13b_easter_egg_cat_rings.png (Cat inside active SG-1 Transport Rings) rendered (mean={mr:.1f}, std={sr:.1f})")
             client.execute_js("window.__stargateApp.setSpeedMultiplier(1.0);")
             client.execute_js("window.__stargateApp.closeOrAbort();")
             time.sleep(0.25)

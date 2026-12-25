@@ -22,12 +22,11 @@ interface VisitorRig {
 interface RingTransporterRig {
   root: THREE.Group;
   rings: THREE.Group[];
-  ringMaterials: THREE.MeshStandardMaterial[];
+  innerGlowMaterials: THREE.MeshStandardMaterial[];
   beamCore: THREE.Mesh;
   beamCoreMat: THREE.MeshBasicMaterial;
   beamOuter: THREE.Mesh;
   beamOuterMat: THREE.MeshBasicMaterial;
-  padGlowMat: THREE.MeshBasicMaterial;
   light: THREE.PointLight;
   floorClipPlane: THREE.Plane;
 }
@@ -48,9 +47,9 @@ export interface EasterEggHooks {
   sampleGroundHeight: (x: number, z: number) => number;
 }
 
-/** Predetermined Ring Transporter pad coordinates (visible in DHD & Front cameras, clear of dais & bunker walls). */
+/** Predetermined Ring Transporter spot (further out in the snow/clearing off-world; clear of walls inside SGC Bunker). */
 export function getRingTransporterPadXZ(isBunker: boolean): { x: number; z: number } {
-  return isBunker ? { x: -3.45, z: 5.0 } : { x: -4.35, z: 5.2 };
+  return isBunker ? { x: -3.55, z: 5.1 } : { x: -6.2, z: 6.2 };
 }
 
 /**
@@ -272,6 +271,7 @@ export class HolidayEasterEggManager {
   private state: 'IDLE' | 'WAIT_FOR_HORIZON' | 'WALKING' = 'IDLE';
   private activeKind: EasterEggVisitorKind | null = null;
   private activeRig: VisitorRig | null = null;
+  private cachedRigs: Partial<Record<EasterEggVisitorKind, VisitorRig>> = {};
   private ringRig: RingTransporterRig | null = null;
   private stateElapsed = 0;
   private greetingPlayed = false;
@@ -288,6 +288,126 @@ export class HolidayEasterEggManager {
     this.scheduleNextRandomDelay();
   }
 
+  /**
+   * Pre-builds and caches all 3 visitor rigs + the 5-ring Transport Ring stack once, then
+   * pre-compiles their clipped WebGL shader programs via `renderer.compile()` so incoming
+   * travelers spawn with ZERO geometry allocation or shader-compilation hitch!
+   */
+  public prewarm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
+    this.ensureCachedAssets();
+    const prevStates: Array<{ obj: THREE.Object3D; vis: boolean }> = [];
+    for (const kind of ALL_VISITOR_KINDS) {
+      const rig = this.cachedRigs[kind];
+      if (rig) {
+        prevStates.push({ obj: rig.root, vis: rig.root.visible });
+        rig.root.visible = true;
+        if (rig.goauldGlowSprites) {
+          for (const sp of rig.goauldGlowSprites) {
+            prevStates.push({ obj: sp, vis: sp.visible });
+            sp.visible = true;
+          }
+        }
+      }
+    }
+    if (this.ringRig) {
+      prevStates.push({ obj: this.ringRig.root, vis: this.ringRig.root.visible });
+      this.ringRig.root.visible = true;
+      for (const r of this.ringRig.rings) {
+        prevStates.push({ obj: r, vis: r.visible });
+        r.visible = true;
+      }
+      prevStates.push({ obj: this.ringRig.beamCore, vis: this.ringRig.beamCore.visible });
+      prevStates.push({ obj: this.ringRig.beamOuter, vis: this.ringRig.beamOuter.visible });
+      this.ringRig.beamCore.visible = true;
+      this.ringRig.beamOuter.visible = true;
+    }
+
+    renderer.compile(scene, camera);
+
+    for (const entry of prevStates) {
+      entry.obj.visible = entry.vis;
+    }
+  }
+
+  private ensureCachedAssets(): void {
+    if (!this.cachedRigs.cat) {
+      const cat = this.buildChristmasCatHiRes();
+      this.attachPortalClipPlane(cat.root);
+      cat.root.visible = false;
+      this.group.add(cat.root);
+      this.cachedRigs.cat = cat;
+    }
+    if (!this.cachedRigs.santa) {
+      const santa = this.buildSantaWithPresentHiRes(false);
+      this.attachPortalClipPlane(santa.root);
+      santa.root.visible = false;
+      this.group.add(santa.root);
+      this.cachedRigs.santa = santa;
+    }
+    if (!this.cachedRigs['goauld-santa']) {
+      const gs = this.buildSantaWithPresentHiRes(true);
+      this.attachPortalClipPlane(gs.root);
+      gs.root.visible = false;
+      this.group.add(gs.root);
+      this.cachedRigs['goauld-santa'] = gs;
+    }
+    if (!this.ringRig) {
+      const pad = getRingTransporterPadXZ(false);
+      const padY = this.hooks.sampleGroundHeight(pad.x, pad.z);
+      this.ringRig = this.buildRingTransporterRig(pad.x, padY, pad.z);
+      this.ringRig.root.visible = false;
+      this.group.add(this.ringRig.root);
+    }
+  }
+
+  private attachPortalClipPlane(root: THREE.Group): void {
+    root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          m.clippingPlanes = [this.portalClipPlane];
+          m.clipShadows = true;
+        }
+      }
+    });
+  }
+
+  private resetRigVisuals(rig: VisitorRig): void {
+    rig.root.visible = false;
+    rig.root.scale.setScalar(1.0);
+    rig.root.rotation.set(0, 0, 0);
+    for (const leg of rig.legs) leg.rotation.set(0, 0, 0);
+    if (rig.head) rig.head.rotation.set(0, 0, 0);
+    if (rig.arms) rig.arms.rotation.set(0, 0, 0);
+    if (rig.goauldEyeMaterials) {
+      for (const em of rig.goauldEyeMaterials) {
+        em.emissiveIntensity = 0;
+        em.color.setHex(0x152232);
+      }
+    }
+    if (rig.goauldGlowSprites) {
+      for (const sp of rig.goauldGlowSprites) {
+        sp.visible = false;
+        (sp.material as THREE.SpriteMaterial).opacity = 0;
+      }
+    }
+    if (rig.goauldEyeLight) rig.goauldEyeLight.intensity = 0;
+  }
+
+  private resetRingRigVisuals(rr: RingTransporterRig): void {
+    rr.root.visible = false;
+    for (const r of rr.rings) {
+      r.position.y = -0.30;
+      r.visible = false;
+    }
+    for (const m of rr.innerGlowMaterials) m.emissiveIntensity = 0;
+    rr.beamCore.visible = false;
+    rr.beamOuter.visible = false;
+    rr.beamCoreMat.opacity = 0;
+    rr.beamOuterMat.opacity = 0;
+    rr.light.intensity = 0;
+  }
+
   private scheduleNextRandomDelay(): void {
     // Randomize between 30s and 60s of continuous idle time
     this.nextTriggerSec = 30 + Math.random() * 30;
@@ -302,15 +422,14 @@ export class HolidayEasterEggManager {
     return this.activeKind;
   }
 
-  /** Cancels any active Easter egg immediately (e.g. if user manually aborts or switches world mid-walk). */
+  /** Cancels any active Easter egg immediately (hides cached rigs with zero GC or shader recompile!). */
   public clearImmediate(): void {
     if (this.activeRig) {
-      this.disposeRig(this.activeRig);
+      this.resetRigVisuals(this.activeRig);
       this.activeRig = null;
     }
     if (this.ringRig) {
-      this.disposeGroup(this.ringRig.root);
-      this.ringRig = null;
+      this.resetRingRigVisuals(this.ringRig);
     }
     this.state = 'IDLE';
     this.activeKind = null;
@@ -367,8 +486,8 @@ export class HolidayEasterEggManager {
     this.stateElapsed += dt;
 
     if (this.state === 'WAIT_FOR_HORIZON') {
-      // Wait for rapid chevron cascade (~2.7s) + kawoosh (~3.45s) to settle into active Event Horizon, then emerge!
-      if (this.hooks.isGateActive() || this.stateElapsed >= 7.2) {
+      // Wait for full 7-chevron incoming cascade (~11.0s) + kawoosh (~3.45s) to settle into active Event Horizon!
+      if (this.hooks.isGateActive() || this.stateElapsed >= 20.0) {
         this.spawnVisitor(this.activeKind ?? 'cat');
         this.state = 'WALKING';
         this.stateElapsed = 0;
@@ -495,7 +614,7 @@ export class HolidayEasterEggManager {
         rig.hatPom.position.y = baseY + Math.sin(cycle * 2) * 0.018;
       }
 
-      // Cat Ring Transporter activation sequence (u in [0.56, 0.98] -> ~6.09s matching 5.94s SG-1 Ring Transporter SFX!)
+      // Cat Ring Transporter activation sequence (u in [0.56, 0.98] -> ~6.3s matching 5.94s SG-1 Ring Transporter SFX!)
       if (isCat && this.ringRig) {
         if (u >= 0.56) {
           if (!this.ringSoundPlayed) {
@@ -504,12 +623,11 @@ export class HolidayEasterEggManager {
           }
           const ringT = THREE.MathUtils.clamp((u - 0.56) / 0.42, 0, 1);
           this.updateRingTransporter(this.ringRig, ringT, elapsed);
-          // Cat teleports away cleanly at the blinding golden-white flash peak (ringT = 0.56)!
+          // Cat teleports away cleanly at the blinding cool-white flash peak (ringT = 0.56)!
           rig.root.visible = ringT < 0.56;
           rig.root.scale.setScalar(1.0);
         } else {
-          // Subtle glowing pad preview while cat walks toward the Ring Transporter platform
-          this.ringRig.padGlowMat.opacity = 0.25 + 0.15 * Math.sin(elapsed * 4.0);
+          // Completely hidden beneath untouched snow/ground until the cat reaches the transport spot!
           rig.root.visible = true;
           rig.root.scale.setScalar(1.0);
         }
@@ -538,194 +656,218 @@ export class HolidayEasterEggManager {
   }
 
   private spawnVisitor(kind: EasterEggVisitorKind): void {
-    if (this.activeRig) this.disposeRig(this.activeRig);
+    this.ensureCachedAssets();
+    if (this.activeRig) {
+      this.resetRigVisuals(this.activeRig);
+    }
     if (this.ringRig) {
-      this.disposeGroup(this.ringRig.root);
-      this.ringRig = null;
+      this.resetRingRigVisuals(this.ringRig);
     }
     this.ringSoundPlayed = false;
 
     const isBunker = this.hooks.isSgcBunker();
+    const rig = this.cachedRigs[kind]!;
+    this.resetRigVisuals(rig);
+    this.activeRig = rig;
+
     if (kind === 'cat') {
-      this.activeRig = this.buildChristmasCatHiRes();
-      // 14.5s total: 0..0.56 walk & meow (~8.1s) + 0.56..0.98 SG-1 Ring Transporter (~6.1s, synced to 5.94s clip!)
-      this.walkDuration = 14.5;
-      const pad = getRingTransporterPadXZ(isBunker);
-      const padY = this.hooks.sampleGroundHeight(pad.x, pad.z);
-      this.ringRig = this.buildRingTransporterRig(pad.x, padY, pad.z);
-      this.group.add(this.ringRig.root);
+      // 15.2s total: 0..0.56 walk further out into snow & meow (~8.5s) + 0.56..0.98 SG-1 Transport Rings (~6.4s)
+      this.walkDuration = 15.2;
+      if (this.ringRig) {
+        const pad = getRingTransporterPadXZ(isBunker);
+        const padY = this.hooks.sampleGroundHeight(pad.x, pad.z);
+        this.ringRig.root.position.set(pad.x, padY, pad.z);
+        this.ringRig.floorClipPlane.constant = -(padY - 0.01);
+        this.ringRig.root.visible = true;
+      }
     } else if (kind === 'goauld-santa') {
-      this.activeRig = this.buildSantaWithPresentHiRes(true);
       this.walkDuration = 11.8;
     } else {
-      this.activeRig = this.buildSantaWithPresentHiRes(false);
       this.walkDuration = 11.4;
     }
 
-    // Attach Event Horizon clipping plane to every visitor material so they step smoothly OUT OF the glowing portal
-    this.activeRig.root.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        for (const m of mats) {
-          m.clippingPlanes = [this.portalClipPlane];
-          m.clipShadows = true;
-        }
-      }
-    });
-
     // Position immediately behind the portal so frame 0 never flashes at world origin
     const startPos = this.evaluateWalkPosition(0, isBunker);
-    this.activeRig.root.position.set(startPos.x, startPos.y + this.activeRig.baseYOffset, startPos.z);
-    this.group.add(this.activeRig.root);
+    rig.root.position.set(startPos.x, startPos.y + rig.baseYOffset, startPos.z);
+    rig.root.visible = true;
   }
 
   /**
-   * Builds a canon-inspired 5-ring SG-1 Goa'uld/Ancient Ring Transporter pad + rising/dropping
-   * carved metallic transport rings + blinding golden-white matter-stream beam!
+   * Builds a screen-accurate 5-ring Stargate SG-1 Transport Ring stack modeled on the user's
+   * reference images: stepped gunmetal-slate beveled LatheGeometry rings with recessed horizontal
+   * shadow channels, 24 raised radial trapezoidal ribs, 24 inner aperture teeth catching cool
+   * silver-blue/ice-white transport light, and ZERO floor pad (rings emerge directly out of the snow/ground!).
    */
   private buildRingTransporterRig(padX: number, padY: number, padZ: number): RingTransporterRig {
     const root = new THREE.Group();
     root.name = 'RingTransporter';
     root.position.set(padX, padY, padZ);
 
-    // Clip rising/retracting rings cleanly at floor level so they emerge seamlessly out of the ground!
-    const floorClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(padY + 0.01));
+    // Clip rising/retracting rings cleanly right at ground/snow level so they emerge directly out of the snow!
+    const floorClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(padY - 0.01));
 
-    const padStoneMat = new THREE.MeshStandardMaterial({
-      color: 0x3b3f4a,
-      roughness: 0.72,
-      metalness: 0.35,
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0x565d67,
+      roughness: 0.40,
+      metalness: 0.78,
+      clippingPlanes: [floorClipPlane],
     });
-    const padGoldMat = new THREE.MeshStandardMaterial({
-      color: 0xd4a644,
-      roughness: 0.32,
-      metalness: 0.82,
+    const ribMat = new THREE.MeshStandardMaterial({
+      color: 0x3b414a,
+      roughness: 0.46,
+      metalness: 0.74,
+      clippingPlanes: [floorClipPlane],
     });
-    const padGlowMat = new THREE.MeshBasicMaterial({
-      color: 0xffdf7a,
-      transparent: true,
-      opacity: 0.25,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
+    const innerReflectMat = new THREE.MeshStandardMaterial({
+      color: 0x8795a6,
+      emissive: new THREE.Color(0xcceaff),
+      emissiveIntensity: 0.0,
+      roughness: 0.24,
+      metalness: 0.88,
+      clippingPlanes: [floorClipPlane],
     });
 
-    // Recessed circular engraved stone/naquadah floor platform
-    const outerPad = new THREE.Mesh(new THREE.CylinderGeometry(1.16, 1.24, 0.05, 36), padStoneMat);
-    outerPad.position.y = 0.025;
-    outerPad.receiveShadow = true;
-    root.add(outerPad);
+    // Stepped SG-1 Transport Ring cross-section profile (x = radius, y = height relative to ring center)
+    const rIn = 1.00;
+    const rOut = 1.38;
+    const profile: THREE.Vector2[] = [
+      new THREE.Vector2(rIn + 0.04, -0.075), // bottom inner edge
+      new THREE.Vector2(rOut - 0.06, -0.075), // bottom outer step
+      new THREE.Vector2(rOut - 0.02, -0.052), // lower outer bevel
+      new THREE.Vector2(rOut - 0.02, -0.026), // lower band
+      new THREE.Vector2(rOut - 0.055, -0.020), // recessed groove 1
+      new THREE.Vector2(rOut - 0.055, -0.004),
+      new THREE.Vector2(rOut, 0.002), // mid widest ridge
+      new THREE.Vector2(rOut, 0.028),
+      new THREE.Vector2(rOut - 0.045, 0.034), // recessed groove 2
+      new THREE.Vector2(rOut - 0.045, 0.048),
+      new THREE.Vector2(rOut - 0.015, 0.056), // upper rim shoulder
+      new THREE.Vector2(rOut - 0.045, 0.078), // top outer chamfer
+      new THREE.Vector2(rIn + 0.05, 0.078), // wide flat sculpted top deck
+      new THREE.Vector2(rIn + 0.01, 0.052), // top inner chamfer
+      new THREE.Vector2(rIn, 0.020), // inner vertical face
+      new THREE.Vector2(rIn, -0.035),
+      new THREE.Vector2(rIn + 0.04, -0.075),
+    ];
+    const ringLatheGeo = new THREE.LatheGeometry(profile, 64);
 
-    const inlayTrim = new THREE.Mesh(new THREE.TorusGeometry(0.96, 0.025, 10, 36), padGoldMat);
-    inlayTrim.rotation.x = Math.PI / 2;
-    inlayTrim.position.y = 0.052;
-    root.add(inlayTrim);
+    // Reflective inner bevel liner that catches the cool ice-white / silver-blue interior transport glow
+    const innerLinerGeo = new THREE.CylinderGeometry(rIn + 0.015, rIn + 0.042, 0.132, 48, 1, true);
+    // 24 outer radial trapezoidal ribs + top deck segment dividers + 24 inner crenulated teeth
+    const outerRibGeo = new THREE.BoxGeometry(0.052, 0.156, 0.35);
+    const innerToothGeo = new THREE.BoxGeometry(0.088, 0.118, 0.068);
+    const lowerLugGeo = new THREE.BoxGeometry(0.115, 0.038, 0.055);
 
-    const padGlow = new THREE.Mesh(new THREE.RingGeometry(0.84, 1.04, 36), padGlowMat);
-    padGlow.rotation.x = -Math.PI / 2;
-    padGlow.position.y = 0.056;
-    root.add(padGlow);
-
-    // 5 Heavy Carved Ancient/Goa'uld Transport Rings stacked vertically when deployed
     const rings: THREE.Group[] = [];
-    const ringMaterials: THREE.MeshStandardMaterial[] = [];
-    const ringGeo = new THREE.TorusGeometry(0.96, 0.068, 12, 36);
-    const claspGeo = new THREE.BoxGeometry(0.16, 0.16, 0.18);
+    const innerGlowMaterials: THREE.MeshStandardMaterial[] = [innerReflectMat];
 
     for (let i = 0; i < 5; i++) {
       const rGroup = new THREE.Group();
-      const ringMat = new THREE.MeshStandardMaterial({
-        color: 0x8d95a4,
-        emissive: new THREE.Color(0xffd26a),
-        emissiveIntensity: 0.0,
-        roughness: 0.28,
-        metalness: 0.86,
-        clippingPlanes: [floorClipPlane],
-      });
-      const claspMat = new THREE.MeshStandardMaterial({
-        color: 0xc89b3c,
-        emissive: new THREE.Color(0xffcf5c),
-        emissiveIntensity: 0.0,
-        roughness: 0.25,
-        metalness: 0.88,
-        clippingPlanes: [floorClipPlane],
-      });
-      ringMaterials.push(ringMat, claspMat);
 
-      const torus = new THREE.Mesh(ringGeo, ringMat);
-      torus.rotation.x = Math.PI / 2;
-      torus.castShadow = true;
-      rGroup.add(torus);
+      const ringMesh = new THREE.Mesh(ringLatheGeo, bodyMat);
+      ringMesh.castShadow = true;
+      ringMesh.receiveShadow = true;
+      rGroup.add(ringMesh);
 
-      // 8 sculpted Goa'uld metallic collar ribs around each ring
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * Math.PI * 2;
-        const clasp = new THREE.Mesh(claspGeo, claspMat);
-        clasp.position.set(Math.cos(a) * 0.96, 0, Math.sin(a) * 0.96);
-        clasp.rotation.y = -a;
-        rGroup.add(clasp);
+      const linerMesh = new THREE.Mesh(innerLinerGeo, innerReflectMat);
+      rGroup.add(linerMesh);
+
+      const segCount = 24;
+      const ribInst = new THREE.InstancedMesh(outerRibGeo, ribMat, segCount);
+      const toothInst = new THREE.InstancedMesh(innerToothGeo, innerReflectMat, segCount);
+      const lugInst = new THREE.InstancedMesh(lowerLugGeo, ribMat, segCount);
+      const dummy = new THREE.Object3D();
+
+      for (let k = 0; k < segCount; k++) {
+        const a = (k / segCount) * Math.PI * 2;
+        const sa = Math.sin(a);
+        const ca = Math.cos(a);
+
+        // Raised radial divider rib spanning top deck & outer stepped bevel
+        const rRib = (rIn + rOut) * 0.5 + 0.015;
+        dummy.position.set(sa * rRib, 0.004, ca * rRib);
+        dummy.rotation.set(0, a, 0);
+        dummy.updateMatrix();
+        ribInst.setMatrixAt(k, dummy.matrix);
+
+        // Crenellated inner aperture block/tooth (distinctive alternating inner blocks in reference!)
+        const rTooth = rIn + 0.025;
+        dummy.position.set(sa * rTooth, -0.002, ca * rTooth);
+        dummy.rotation.set(0, a, 0);
+        dummy.updateMatrix();
+        toothInst.setMatrixAt(k, dummy.matrix);
+
+        // Bottom stepped notch lug around outer circumference
+        const rLug = rOut - 0.03;
+        dummy.position.set(sa * rLug, -0.068, ca * rLug);
+        dummy.rotation.set(0, a, 0);
+        dummy.updateMatrix();
+        lugInst.setMatrixAt(k, dummy.matrix);
       }
+      ribInst.instanceMatrix.needsUpdate = true;
+      toothInst.instanceMatrix.needsUpdate = true;
+      lugInst.instanceMatrix.needsUpdate = true;
+      rGroup.add(ribInst, toothInst, lugInst);
 
-      // Parked hidden underneath the floor clip plane until activated
-      rGroup.position.y = -0.25;
+      // Parked completely hidden below the snow/ground clip plane until activated
+      rGroup.position.y = -0.30;
       rGroup.visible = false;
       root.add(rGroup);
       rings.push(rGroup);
     }
 
-    // Blinding golden-white vertical transport flash column (inner core + soft outer aura)
+    // Cool brilliant ice-white / pale silver-blue matter-stream transport flash column (matching reference!)
     const beamCoreMat = new THREE.MeshBasicMaterial({
-      color: 0xfffbe8,
+      color: 0xf4fbff,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const beamCore = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.86, 2.35, 28, 1, true), beamCoreMat);
-    beamCore.position.y = 1.22;
+    const beamCore = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.98, 2.25, 32, 1, true), beamCoreMat);
+    beamCore.position.y = 1.15;
     beamCore.visible = false;
     root.add(beamCore);
 
     const beamOuterMat = new THREE.MeshBasicMaterial({
-      color: 0xffc94a,
+      color: 0x9cd8ff,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const beamOuter = new THREE.Mesh(new THREE.CylinderGeometry(1.08, 1.08, 2.65, 28, 1, true), beamOuterMat);
-    beamOuter.position.y = 1.35;
+    const beamOuter = new THREE.Mesh(new THREE.CylinderGeometry(1.22, 1.22, 2.55, 32, 1, true), beamOuterMat);
+    beamOuter.position.y = 1.28;
     beamOuter.visible = false;
     root.add(beamOuter);
 
-    const light = new THREE.PointLight(0xffdf80, 0, 14, 1.6);
-    light.position.set(0, 1.2, 0);
+    const light = new THREE.PointLight(0xd8f0ff, 0, 16, 1.5);
+    light.position.set(0, 1.15, 0);
     root.add(light);
 
     return {
       root,
       rings,
-      ringMaterials,
+      innerGlowMaterials,
       beamCore,
       beamCoreMat,
       beamOuter,
       beamOuterMat,
-      padGlowMat,
       light,
       floorClipPlane,
     };
   }
 
   private updateRingTransporter(rr: RingTransporterRig, ringT: number, elapsed: number): void {
-    // 0.00 -> 0.25 (0..1.5s): 5 rings rocket sequentially up out of the pad floor to stacked heights!
-    // 0.25 -> 0.65 (1.5..3.9s): Golden-white matter-stream energy surges to blinding flash peak at 0.56!
-    // 0.65 -> 0.98 (3.9..5.9s): 5 rings drop swiftly back down into the floor pad!
-    const targetHeights = [0.24, 0.66, 1.08, 1.50, 1.92];
-    const parkY = -0.22;
+    // 0.00 -> 0.25: 5 heavy stepped gunmetal rings rise sequentially straight out of the snow/ground!
+    // 0.25 -> 0.65: Cool ice-white / silver-blue matter-stream energy surges to blinding flash peak at 0.56!
+    // 0.65 -> 0.98: 5 rings drop swiftly back down cleanly beneath the snow/ground!
+    const targetHeights = [0.22, 0.62, 1.02, 1.42, 1.82];
+    const parkY = -0.28;
 
     for (let i = 0; i < rr.rings.length; i++) {
-      // Top ring (i=4) leads the way up and drops last, just like SG-1!
       const riseDelay = (4 - i) * 0.025;
       const riseProgress = THREE.MathUtils.smoothstep(ringT, riseDelay, 0.22 + riseDelay * 0.5);
       const dropDelay = i * 0.032;
@@ -733,30 +875,28 @@ export class HolidayEasterEggManager {
 
       const deploy = riseProgress * (1.0 - dropProgress);
       const y = THREE.MathUtils.lerp(parkY, targetHeights[i], deploy);
-      // Slight energetic levitation hover tremor while fully deployed
-      const hover = deploy > 0.9 ? Math.sin(elapsed * 18.0 + i * 1.4) * 0.012 : 0;
+      const hover = deploy > 0.9 ? Math.sin(elapsed * 16.0 + i * 1.4) * 0.010 : 0;
       rr.rings[i].position.y = y + hover;
       rr.rings[i].visible = deploy > 0.01;
     }
 
-    // Golden-white energy surge & blinding teleportation flash centered at ringT = 0.56
-    const warmUp = THREE.MathUtils.smoothstep(ringT, 0.22, 0.52) * (1.0 - THREE.MathUtils.smoothstep(ringT, 0.60, 0.78));
-    const flashSpike = Math.exp(-Math.pow((ringT - 0.56) / 0.075, 2));
-    const energy = Math.min(1.3, warmUp * 0.72 + flashSpike * 1.15);
+    // Cool ice-white transport flash centered at ringT = 0.56 (keeping rings crisp & readable during rise/drop!)
+    const warmUp = THREE.MathUtils.smoothstep(ringT, 0.28, 0.53) * (1.0 - THREE.MathUtils.smoothstep(ringT, 0.60, 0.76));
+    const flashSpike = Math.exp(-Math.pow((ringT - 0.56) / 0.065, 2));
+    const energy = Math.min(1.2, warmUp * 0.55 + flashSpike * 1.12);
 
-    for (const m of rr.ringMaterials) {
-      m.emissiveIntensity = energy * 2.4;
+    for (const m of rr.innerGlowMaterials) {
+      m.emissiveIntensity = 0.15 + energy * 1.9;
     }
-    rr.padGlowMat.opacity = 0.30 + energy * 0.70;
 
-    rr.beamCore.visible = energy > 0.03;
-    rr.beamOuter.visible = energy > 0.03;
-    rr.beamCoreMat.opacity = Math.min(0.96, energy * 0.88);
-    rr.beamOuterMat.opacity = Math.min(0.62, energy * 0.48);
-    const pulse = 1.0 + Math.sin(elapsed * 32.0) * 0.04;
+    rr.beamCore.visible = energy > 0.04;
+    rr.beamOuter.visible = energy > 0.04;
+    rr.beamCoreMat.opacity = Math.min(0.95, energy * 0.84);
+    rr.beamOuterMat.opacity = Math.min(0.55, energy * 0.42);
+    const pulse = 1.0 + Math.sin(elapsed * 30.0) * 0.035;
     rr.beamCore.scale.set(pulse, 1.0, pulse);
-    rr.beamOuter.scale.set(1.0 + energy * 0.14, 1.0, 1.0 + energy * 0.14);
-    rr.light.intensity = energy * 18.0;
+    rr.beamOuter.scale.set(1.0 + energy * 0.12, 1.0, 1.0 + energy * 0.12);
+    rr.light.intensity = (0.8 + energy * 16.0) * (ringT < 0.92 ? 1.0 : 0.0);
   }
 
   /**
@@ -1331,8 +1471,16 @@ export class HolidayEasterEggManager {
     };
   }
 
-  private disposeRig(rig: VisitorRig): void {
-    this.disposeGroup(rig.root);
+  public dispose(): void {
+    for (const kind of ALL_VISITOR_KINDS) {
+      const rig = this.cachedRigs[kind];
+      if (rig) this.disposeGroup(rig.root);
+    }
+    this.cachedRigs = {};
+    if (this.ringRig) {
+      this.disposeGroup(this.ringRig.root);
+      this.ringRig = null;
+    }
   }
 
   private disposeGroup(root: THREE.Group): void {

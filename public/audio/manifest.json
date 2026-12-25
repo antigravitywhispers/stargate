@@ -121,7 +121,8 @@
     },
     "santa_jaffa_kree": {
       "file": "santa_jaffa_kree.mp3",
-      "source": "Neural TTS + Goa'uld System Lord dual-voice DSP (Goa'uld Santa Easter egg deep 'JAFFA, KREE!')"
+      "durationSec": 1.46,
+      "source": "MyInstants (authentic emphatic Goa'uld System Lord 'JAFFA! KREE!')"
     },
     "ring_transporter": {
       "file": "ring_transporter.mp3",
