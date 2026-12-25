@@ -449,10 +449,60 @@ def main() -> int:
             assert cur_id == env_id, f"Active environment mismatch: {cur_id} != {env_id}"
             print(f"[PASS] {shot_name} ({env_id} / {preset}) rendered cleanly (mean={m_e:.1f}, std={s_e:.1f})")
 
-        # Switch back to Snowy Forest to verify clean dispose + remount cycle
+        # Verify SGC Titanium Iris toggle works in SGC Bunker (hidden in off-world scenes, closes cleanly in SGC!)
+        iris_btn_visible = client.execute_js("return document.getElementById('btn-iris').hidden === false;")
+        assert iris_btn_visible is True, "SGC Iris button should be visible inside SGC Bunker!"
+        client.execute_js("window.__stargateApp.setCameraPreset('front');")
+        client.execute_js("window.__stargateApp.setSpeedMultiplier(5.0);")
+        client.execute_js("window.__stargateApp.forceKawoosh();")
+        deadline = time.time() + 10.0
+        while time.time() < deadline:
+            if client.execute_js("return window.__stargateApp.getState().phase;") == "ACTIVE":
+                break
+            time.sleep(0.1)
+        assert client.execute_js("return window.__stargateApp.setIrisClosed(true);") is True
+        deadline = time.time() + 8.0
+        iris_p = 0.0
+        while time.time() < deadline:
+            iris_p = float(client.execute_js("return window.__stargateApp.getIrisProgress();"))
+            if iris_p >= 0.99:
+                break
+            time.sleep(0.12)
+        assert iris_p > 0.95, f"Expected SGC Iris fully closed (>0.95), got {iris_p}"
+        s_iris = SHOT_DIR / "12_env_sgc_iris_closed.png"
+        client.screenshot(s_iris)
+        assert_non_blank_screenshot(s_iris)
+        print(f"[PASS] 12_env_sgc_iris_closed.png verified 20-blade Titanium Iris sealed cleanly (progress={iris_p:.2f})")
+        client.execute_js("window.__stargateApp.setIrisClosed(false);")
+        client.execute_js("window.__stargateApp.closeOrAbort();")
+        client.execute_js("window.__stargateApp.setSpeedMultiplier(1.0);")
+
+        # Switch back to Snowy Forest to verify clean dispose + remount cycle and Iris hidden off-world
         assert client.execute_js("return window.__stargateApp.setEnvironment('snowy-forest');") is True
         time.sleep(0.35)
-        print("[PASS] Cleanly switched back to snowy-forest after full world tour")
+        assert client.execute_js("return document.getElementById('btn-iris').hidden === true;") is True
+        print("[PASS] Cleanly switched back to snowy-forest (Iris hidden off-world)")
+
+        # 10. Verify BOTH Holiday Incoming-Wormhole Easter Eggs (Black Cat in Santa Hat + Santa with Present)
+        client.execute_js("window.__stargateApp.setCameraPreset('front');")
+        for kind, shot_name in [("cat", "13_easter_egg_cat.png"), ("santa", "14_easter_egg_santa.png")]:
+            client.execute_js("window.__stargateApp.setSpeedMultiplier(6.0);")
+            client.execute_js("window.__stargateApp.triggerEasterEgg(arguments[0]);", [kind])
+            # Wait for kawoosh -> active -> visitor stepping down onto front stairs (~5.0s sim time)
+            deadline = time.time() + 12.0
+            while time.time() < deadline:
+                if client.execute_js("return window.__stargateApp.getState().phase;") == "ACTIVE":
+                    break
+                time.sleep(0.1)
+            client.execute_js("window.__stargateApp.setSpeedMultiplier(2.2);")
+            time.sleep(1.35)
+            ep = SHOT_DIR / shot_name
+            client.screenshot(ep)
+            me, se = assert_non_blank_screenshot(ep)
+            print(f"[PASS] {shot_name} ({kind} Easter egg emerging from incoming wormhole) rendered (mean={me:.1f}, std={se:.1f})")
+            client.execute_js("window.__stargateApp.setSpeedMultiplier(1.0);")
+            client.execute_js("window.__stargateApp.closeOrAbort();")
+            time.sleep(0.25)
 
         # 10. Assert zero runtime JS errors
         errs = client.execute_js("return window.__testErrors;")

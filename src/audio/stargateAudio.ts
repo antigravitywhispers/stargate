@@ -18,7 +18,9 @@ type ClipId =
   | 'kawoosh'
   | 'event_horizon_loop'
   | 'gate_close'
-  | 'dial_fail';
+  | 'dial_fail'
+  | 'iris_close'
+  | 'iris_open';
 
 const CLIP_FILES: Readonly<Record<ClipId, string>> = {
   dhd_press_1: './audio/dhd_press_1.mp3',
@@ -32,6 +34,8 @@ const CLIP_FILES: Readonly<Record<ClipId, string>> = {
   event_horizon_loop: './audio/event_horizon_loop.mp3',
   gate_close: './audio/gate_close.mp3',
   dial_fail: './audio/dial_fail.mp3',
+  iris_close: './audio/iris_close.mp3',
+  iris_open: './audio/iris_open.mp3',
 };
 
 interface ActiveLoop {
@@ -271,7 +275,8 @@ export class StargateAudioEngine {
   public startEventHorizonHum(): void {
     this.unlock();
     if (this.humLoop) return;
-    this.humLoop = this.startBufferLoop('event_horizon_loop', 0.42, 0.85);
+    // Subtle, calm background shimmer so the active wormhole never overwhelms the scene
+    this.humLoop = this.startBufferLoop('event_horizon_loop', 0.15, 0.95);
   }
 
   public stopEventHorizonHum(fadeSec = 0.28): void {
@@ -294,6 +299,20 @@ export class StargateAudioEngine {
     this.stopRingSpin();
     if (!this.playBufferOneShot('dial_fail', 0.9, 1.0)) {
       this.playFallbackTone(120, 0.7, 0.2);
+    }
+  }
+
+  public playIrisClose(): void {
+    this.unlock();
+    if (!this.playBufferOneShot('iris_close', 0.95, 1.0)) {
+      this.playFallbackTone(180, 0.45, 0.2);
+    }
+  }
+
+  public playIrisOpen(): void {
+    this.unlock();
+    if (!this.playBufferOneShot('iris_open', 0.92, 1.0)) {
+      this.playFallbackTone(240, 0.4, 0.18);
     }
   }
 }

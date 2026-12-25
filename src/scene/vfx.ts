@@ -175,6 +175,7 @@ export class StargateVfx {
   private vortexFlowPhase = 0;
   private shockwaveTimer = 10;
   private horizonSealed = false;
+  private irisBlocking = false;
   private currentGateEnergy = 0;
 
   constructor(textures: ProceduralTextureSet) {
@@ -229,35 +230,46 @@ export class StargateVfx {
           float v = 1.0 - rNorm;
           float ext = clamp(uVortexExtend, 0.0, 1.08);
 
-          // Broad, plump, smoothly rounded hemispherical dome-plume axial rise (dz/dr = 0 at BOTH rim & rounded tip!)
+          // Sleeker concave-flared neck -> pressurized jet -> rounded chaotic boiling bubbly tip!
+          // (Much narrower than a thick barrel: pinches smoothly from 0.94 rim -> ~0.44 neck -> ~0.54 rounded bubbling head)
           float s = smoothstep(1.0, 0.0, rNorm);
           float domeArc = sqrt(max(0.0001, 1.0 - rNorm * rNorm));
-          float zProfile = mix(s * (1.22 - 0.22 * s), domeArc * smoothstep(1.0, 0.78, rNorm), 0.72);
-          float zVortex = zProfile * 4.35 * ext;
+          float zProfile = mix(s * (1.26 - 0.26 * s), domeArc * smoothstep(1.0, 0.72, rNorm), 0.56);
+          float zVortex = zProfile * 4.55 * ext;
 
-          // Bulbous, smoothly rounded dome silhouette (plump rounded front half, zero boxy edge or coral spikes!)
-          float meniscusR = mix(0.94, 0.72, smoothstep(0.0, 0.26, v));
-          float bulbSwell = 0.13 * sin(clamp((v - 0.10) / 0.60, 0.0, 1.0) * 3.14159);
-          float bodyR = meniscusR + bulbSwell * (1.0 - uRetractTaper * 0.85);
-          // Broad hemispherical nose rounding starts early (v > 0.36) for a smooth rounded water dome tip!
-          float noseU = clamp((v - 0.36) / 0.64, 0.0, 1.0);
+          // Dramatic concave meniscus flare narrowing into a sleek pressurized jet, blooming slightly at the rounded head
+          float meniscusR = mix(0.94, 0.43, smoothstep(0.0, 0.30, v));
+          float headBloom = 0.12 * sin(clamp((v - 0.24) / 0.56, 0.0, 1.0) * 3.14159);
+          float bodyR = meniscusR + headBloom * (1.0 - uRetractTaper * 0.85);
+          // Smooth hemispherical rounding at the front head (v > 0.48)
+          float noseU = clamp((v - 0.48) / 0.52, 0.0, 1.0);
           float noseCap = sqrt(max(0.0, 1.0 - noseU * noseU));
-          float suctionPinch = mix(1.0, 1.0 - 0.58 * smoothstep(0.12, 0.90, v), uRetractTaper);
+          float suctionPinch = mix(1.0, 1.0 - 0.62 * smoothstep(0.10, 0.90, v), uRetractTaper);
           float rVortexNorm = bodyR * noseCap * suctionPinch;
 
           float radialBlend = smoothstep(0.0, 0.42, ext) * smoothstep(0.96, 0.82, r0);
           float rCurNorm = mix(r0, rVortexNorm, radialBlend);
 
-          // Larger, softer, rounder 3D cellular water bubbles so the silhouette is plump & bubbly (not spiky!)
-          vec3 sample3D = vec3(dirXY * rCurNorm * 1.95, zVortex * 0.65 - uFlowPhase * 0.85);
-          float bBig = worleyBubble3(sample3D * 0.95 + vec3(0.0, 0.0, -uFlowPhase * 0.30));
-          float bMed = worleyBubble3(sample3D * 1.85 + vec3(4.3, -2.7, -uFlowPhase * 0.55));
-          float bubbleLobe = bBig * 0.68 + bMed * 0.32;
+          // Chaotic multi-scale boiling cellular bubbles concentrated heavily toward the erupting rounded tip!
+          float tipChaos = smoothstep(0.22, 0.88, v);
+          vec3 sample3D = vec3(dirXY * rCurNorm * 2.25, zVortex * 0.72 - uFlowPhase * 1.12);
+          // Asymmetric chaotic domain warp so bubbles boil unpredictably at the tip instead of looking uniform
+          vec3 chaosWarp = vec3(
+            fbm3(sample3D * 1.35 + vec3(uTime * 1.1, -uTime * 0.8, -uFlowPhase * 0.6)) - 0.5,
+            fbm3(sample3D * 1.35 + vec3(-uTime * 0.9, uTime * 1.2, 5.2 - uFlowPhase * 0.6)) - 0.5,
+            fbm3(sample3D * 1.35 + vec3(3.7, -4.1, -uFlowPhase * 0.9)) - 0.5
+          ) * (0.45 + 0.95 * tipChaos);
+
+          vec3 warped3D = sample3D + chaosWarp;
+          float bBig = worleyBubble3(warped3D * 1.15 + vec3(0.0, 0.0, -uFlowPhase * 0.45));
+          float bMed = worleyBubble3(warped3D * 2.35 + vec3(4.3, -2.7, -uFlowPhase * 0.85));
+          float bFast = worleyBubble3(warped3D * 4.10 + vec3(-3.1, 6.2, -uFlowPhase * 1.35));
+          float bubbleLobe = bBig * 0.48 + bMed * 0.34 + bFast * 0.18;
           outBubble = bubbleLobe;
 
-          float n1 = fbm3(sample3D * 1.15);
-          float n2 = fbm3(sample3D * 2.25 + vec3(7.1, 11.3, -uFlowPhase * 0.50));
-          float turb = n1 * 0.60 + n2 * 0.40;
+          float n1 = fbm3(warped3D * 1.3);
+          float n2 = fbm3(warped3D * 2.6 + vec3(7.1, 11.3, -uFlowPhase * 0.70));
+          float turb = n1 * 0.55 + n2 * 0.45;
           outTurb = turb;
 
           // Calm flat Event Horizon ripples
@@ -267,12 +279,13 @@ export class StargateVfx {
           float shock = exp(-pow((r0 - uShockwave * 1.12) * 8.0, 2.0)) * (1.0 - uShockwave) * 0.14;
           float flatDisp = (radialWave + orgWave + shock) * (1.0 - smoothstep(0.86, 1.0, r0));
 
-          // Gentle plump convex water-bubble lobes hugging the rounded dome (smooth bulbous profile!)
-          float extrudeEnv = smoothstep(0.02, 0.20, v) * clamp(ext, 0.0, 1.0);
-          float apexSafe = smoothstep(0.05, 0.28, rCurNorm);
-          float bubbleDisp = (bubbleLobe - 0.34) * 0.28 + (turb - 0.48) * 0.14;
+          // Smooth sleek neck -> CHAOTIC, BOILING, ROUNDED BUBBLY LOBES erupting at the tip!
+          float extrudeEnv = smoothstep(0.03, 0.22, v) * clamp(ext, 0.0, 1.0);
+          float apexSafe = smoothstep(0.02, 0.16, rCurNorm);
+          float tipAmp = mix(0.24, 0.62, tipChaos);
+          float bubbleDisp = (bubbleLobe - 0.34) * tipAmp + (turb - 0.48) * (0.14 + 0.22 * tipChaos);
           float radialBillow = bubbleDisp * extrudeEnv * apexSafe;
-          float axialBillow = ((bubbleLobe - 0.30) * 0.26 + (turb - 0.48) * 0.12) * extrudeEnv;
+          float axialBillow = ((bubbleLobe - 0.30) * (0.28 + 0.48 * tipChaos) + (turb - 0.48) * 0.22) * extrudeEnv;
 
           float rFinal = max(0.0, rCurNorm * R + radialBillow);
           float zFinal = zVortex + axialBillow + flatDisp * (1.0 - extrudeEnv * 0.65);
@@ -712,6 +725,16 @@ export class StargateVfx {
     this.currentGateEnergy = 0;
   }
 
+  public setIrisBlocking(blocked: boolean): void {
+    this.irisBlocking = blocked;
+    if (blocked) {
+      this.horizonUniforms.uVortexExtend.value = 0;
+      this.horizonUniforms.uRetractTaper.value = 0;
+      this.sprayPoints.visible = false;
+      this.vortexTipLight.intensity = 0;
+    }
+  }
+
   public getGateEnergy(): number {
     return this.currentGateEnergy;
   }
@@ -745,8 +768,9 @@ export class StargateVfx {
         this.flashMesh.visible = false;
       }
 
-      // Phases 2-4 (0.32 - 2.72s): Same unified liquid sheet smoothly extrudes into 5m kawoosh & flattens back!
-      if (t >= 0.32 && t < 2.75) {
+      // Phases 2-4 (0.32 - 2.72s): Same unified liquid sheet smoothly extrudes into kawoosh & flattens back!
+      // When the SGC Titanium Iris is closed, the kawoosh cannot form past the shield (canonical SG-1 physics!)
+      if (!this.irisBlocking && t >= 0.32 && t < 2.75) {
         let extend = 0;
         let retractTaper = 0;
         let flowVel = 3.2;

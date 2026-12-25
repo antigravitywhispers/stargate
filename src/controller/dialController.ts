@@ -258,6 +258,31 @@ export class DialController {
     this.beginKawoosh();
   }
 
+  /**
+   * Triggers an unscheduled off-world incoming connection (used by holiday Easter eggs).
+   */
+  public triggerIncomingConnection(originLabel: string): void {
+    this.resetImmediate();
+    const coords = [27, 7, 15, 32, 12, 30, 1];
+    for (const gId of coords) {
+      this.dialedGlyphs.push(gId);
+    }
+    this.lockedCount = 7;
+    this.activeDestination = originLabel;
+    this.hooks.setTopChevronClamp(1);
+    for (let c = 1; c <= 6; c++) {
+      this.hooks.setDialChevronGlow(c, 1.0);
+    }
+    this.hooks.setDialChevronGlow(7, 1.35);
+    this.phase = 'KAWOOSH';
+    this.phaseElapsed = 0;
+    this.humStarted = false;
+    this.hooks.triggerKawoosh();
+    this.hooks.playKawoosh();
+    this.statusMessage = `Unscheduled off-world activation! ${originLabel}`;
+    this.emitState();
+  }
+
   public shutdownWormhole(): void {
     if (this.phase !== 'ACTIVE') return;
     this.autoDialQueue = [];

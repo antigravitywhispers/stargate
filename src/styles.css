@@ -314,6 +314,26 @@ body,
   background: rgba(28, 146, 204, 0.95);
 }
 
+.hud-btn-steel {
+  background: rgba(74, 88, 108, 0.84);
+  border-color: rgba(164, 186, 214, 0.56);
+  color: #edf4ff;
+}
+
+.hud-btn-steel:hover:not(:disabled) {
+  background: rgba(98, 116, 142, 0.95);
+}
+
+.hud-btn-steel.is-closed {
+  background: rgba(196, 114, 24, 0.86);
+  border-color: rgba(255, 188, 92, 0.72);
+  color: #fff9ef;
+}
+
+.hud-btn-steel[hidden] {
+  display: none;
+}
+
 .hud-btn-danger {
   background: rgba(158, 36, 30, 0.75);
   border-color: rgba(255, 112, 102, 0.5);

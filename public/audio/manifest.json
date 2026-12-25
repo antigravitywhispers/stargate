@@ -7,28 +7,28 @@
       "durationSec": 0.64,
       "sizeKB": 10.0,
       "loop": false,
-      "source": "ElevenLabs SFX v2 (reference-matched)"
+      "source": "ElevenLabs SFX v2 (user dialing video matched warm resonant DHD tone)"
     },
     "dhd_press_2": {
       "file": "dhd_press_2.mp3",
       "durationSec": 0.64,
       "sizeKB": 6.3,
       "loop": false,
-      "source": "ElevenLabs SFX v2 (reference-matched)"
+      "source": "ElevenLabs SFX v2 (user dialing video matched warm resonant DHD tone)"
     },
     "dhd_press_3": {
       "file": "dhd_press_3.mp3",
       "durationSec": 0.64,
       "sizeKB": 12.2,
       "loop": false,
-      "source": "ElevenLabs SFX v2 (reference-matched)"
+      "source": "ElevenLabs SFX v2 (user dialing video matched warm resonant DHD tone)"
     },
     "dhd_dome": {
       "file": "dhd_dome.mp3",
       "durationSec": 1.12,
       "sizeKB": 12.2,
       "loop": false,
-      "source": "ElevenLabs SFX v2 (reference-matched)"
+      "source": "ElevenLabs SFX v2 (user dialing video matched bassy thump + power-up surge)"
     },
     "gate_spin": {
       "file": "gate_spin.mp3",
@@ -42,28 +42,28 @@
       "durationSec": 1.24,
       "sizeKB": 20.5,
       "loop": false,
-      "source": "ElevenLabs SFX v2 (no hiss) + Freesound CC0 metal_slam_1"
+      "source": "ElevenLabs SFX v2 (YouTube iCcoE5B4aZM@49s 2-stage mechanical clamp + latch hum)"
     },
     "chevron_lock": {
       "file": "chevron_lock.mp3",
       "durationSec": 1.72,
       "sizeKB": 28.0,
       "loop": false,
-      "source": "ElevenLabs SFX v2 (no hiss) + Freesound CC0 metal_slam_1"
+      "source": "ElevenLabs SFX v2 (YouTube iCcoE5B4aZM@49s heavy 7th chevron lock + energy thrum)"
     },
     "kawoosh": {
       "file": "kawoosh.mp3",
       "durationSec": 4.4,
       "sizeKB": 69.8,
       "loop": false,
-      "source": "ElevenLabs SFX v2 (user-reference matched bubbly kawoosh) + Freesound CC0 underwater blast & water rush"
+      "source": "ElevenLabs SFX v2 (deep sub-bass energy-vortex kawoosh with light shimmer, non-watery)"
     },
     "event_horizon_loop": {
       "file": "event_horizon_loop.mp3",
       "durationSec": 5.45,
       "sizeKB": 80.4,
       "loop": true,
-      "source": "ElevenLabs SFX v2 (watery cavern shimmer)"
+      "source": "ElevenLabs SFX v2 (subtle calm low-intensity ambient portal shimmer loop)"
     },
     "gate_close": {
       "file": "gate_close.mp3",
@@ -78,6 +78,14 @@
       "sizeKB": 33.5,
       "loop": false,
       "source": "ElevenLabs SFX v2"
+    },
+    "iris_close": {
+      "file": "iris_close.mp3",
+      "source": "ElevenLabs SFX v2 (YouTube iCcoE5B4aZM@113s 20-blade titanium spiral swish + deadbolt clank)"
+    },
+    "iris_open": {
+      "file": "iris_open.mp3",
+      "source": "ElevenLabs SFX v2 (YouTube iCcoE5B4aZM@113s metallic latch release + retracting blades)"
     }
   }
 }

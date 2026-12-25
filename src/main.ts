@@ -6,6 +6,8 @@ import { createProceduralTextures } from './scene/textures';
 import { StargateModel } from './scene/stargate';
 import { DhdModel, type DhdInteractiveHit } from './scene/dhd';
 import { StargateVfx } from './scene/vfx';
+import { StargateIris } from './scene/iris';
+import { HolidayEasterEggManager, type EasterEggVisitorKind } from './scene/easterEggs';
 import { createEnvironments, type SceneEnvironment } from './scene/environments';
 import { StargateAudioEngine } from './audio/stargateAudio';
 import { DialController, type DialStateSnapshot } from './controller/dialController';
@@ -23,6 +25,9 @@ interface StargateDebugHandle {
   setEnvironment: (id: string) => boolean;
   getEnvironmentId: () => string;
   getEnvironmentIds: () => string[];
+  setIrisClosed: (closed: boolean) => boolean;
+  getIrisProgress: () => number;
+  triggerEasterEgg: (kind?: EasterEggVisitorKind) => EasterEggVisitorKind;
   setSpeedMultiplier: (m: number) => void;
   getDhdKeyScreenCoords: (glyphId: number) => { x: number; y: number } | null;
   getDhdDomeScreenCoords: () => { x: number; y: number } | null;
@@ -109,18 +114,49 @@ function bootstrap(): void {
   const vfx = new StargateVfx(textures);
   stargate.group.add(vfx.group);
 
+  const iris = new StargateIris(textures);
+  stargate.group.add(iris.group);
+
   const dhd = new DhdModel(textures);
   dhd.group.position.set(...activeEnv.placement.dhdPosition);
   dhd.group.rotation.y = activeEnv.placement.dhdRotationY;
   dhd.group.scale.setScalar(1.08);
   scene.add(dhd.group);
 
+  const btnIris = document.getElementById('btn-iris') as HTMLButtonElement | null;
+
+  const syncIrisButtonUi = (): void => {
+    if (!btnIris) return;
+    const avail = iris.isAvailable();
+    btnIris.hidden = !avail;
+    const closed = iris.isTargetClosed();
+    btnIris.textContent = closed ? 'Open Iris' : 'Close Iris';
+    btnIris.classList.toggle('is-closed', closed);
+    btnIris.setAttribute('aria-pressed', closed ? 'true' : 'false');
+  };
+
+  const toggleIris = (desiredClosed?: boolean): boolean => {
+    if (!iris.isAvailable()) return false;
+    const next = desiredClosed ?? !iris.isTargetClosed();
+    if (!iris.setClosed(next)) return false;
+    audio.unlock();
+    if (next) audio.playIrisClose();
+    else audio.playIrisOpen();
+    vfx.setIrisBlocking(iris.isBlockingKawoosh());
+    syncIrisButtonUi();
+    return true;
+  };
+
   const syncHeroPropsForEnvironment = (env: SceneEnvironment): void => {
     const isSnow = env.id === 'snowy-forest';
+    const isSgc = env.id === 'sgc-bunker';
     stargate.setSnowVisible(isSnow);
     dhd.setSnowVisible(isSnow);
-    // SGC Bunker supplies its own steel gate clamp & embarkation ramp instead of the off-world stone pedestal
-    stargate.setPedestalVisible(env.id !== 'sgc-bunker');
+    // SGC Bunker supplies its own steel gate clamp, embarkation ramp & Titanium Iris
+    stargate.setPedestalVisible(!isSgc);
+    iris.setAvailable(isSgc);
+    vfx.setIrisBlocking(iris.isBlockingKawoosh());
+    syncIrisButtonUi();
   };
   syncHeroPropsForEnvironment(activeEnv);
 
@@ -245,6 +281,21 @@ function bootstrap(): void {
     playDialAbort: () => audio.playDialAbort(),
     onStateChange: renderHudState,
   });
+
+  // --- 7B. HOLIDAY INCOMING-WORMHOLE EASTER EGGS (Black Cat in Santa Hat & Santa with Present) ---
+  const easterEggs = new HolidayEasterEggManager({
+    isGateIdle: () => dialController.getSnapshot().phase === 'IDLE',
+    isGateActive: () => dialController.getSnapshot().phase === 'ACTIVE',
+    isSgcBunker: () => activeEnv.id === 'sgc-bunker',
+    isIrisClosed: () => iris.isBlockingKawoosh(),
+    openIrisForVisitor: () => {
+      toggleIris(false);
+    },
+    triggerIncomingWormhole: (label) => dialController.triggerIncomingConnection(label),
+    closeWormhole: () => dialController.abortOrClose(),
+    sampleGroundHeight: (x, z) => activeEnv.sampleGroundHeight(x, z),
+  });
+  scene.add(easterEggs.group);
 
   // --- 8. MOVABLE CAMERA CONTROLLER ---
   const syncCameraPresetLabels = (env: SceneEnvironment): void => {
@@ -426,8 +477,15 @@ function bootstrap(): void {
     dialController.forceKawoosh(addr);
   });
 
+  if (btnIris) {
+    btnIris.addEventListener('click', () => {
+      toggleIris();
+    });
+  }
+
   btnShutdown.addEventListener('click', () => {
     audio.unlock();
+    easterEggs.clearImmediate();
     dialController.abortOrClose();
   });
 
@@ -463,6 +521,8 @@ function bootstrap(): void {
       audio.unlock();
       const addr = CANONICAL_ADDRESSES.find((a) => a.id === presetSelect.value);
       dialController.forceKawoosh(addr);
+    } else if (e.code === 'KeyI') {
+      toggleIris();
     } else if (e.code === 'Escape') dialController.abortOrClose();
     else if (e.code === 'KeyM') {
       const muted = audio.toggleMute();
@@ -530,6 +590,9 @@ function bootstrap(): void {
     setEnvironment: (id: string) => switchEnvironment(id),
     getEnvironmentId: () => activeEnv.id,
     getEnvironmentIds: () => environments.map((e) => e.id),
+    setIrisClosed: (closed: boolean) => toggleIris(closed),
+    getIrisProgress: () => iris.getProgress(),
+    triggerEasterEgg: (kind?: EasterEggVisitorKind) => easterEggs.trigger(kind),
     setSpeedMultiplier: (m: number) => {
       speedMultiplier = Math.max(0.2, Math.min(12, m));
     },
@@ -548,6 +611,8 @@ function bootstrap(): void {
     elapsed += dt;
 
     dialController.update(dt);
+    easterEggs.update(dt, elapsed);
+    vfx.setIrisBlocking(iris.isBlockingKawoosh());
     vfx.update(dt, elapsed);
 
     const gateEnergy = vfx.getGateEnergy();
@@ -557,6 +622,7 @@ function bootstrap(): void {
         : 1.0;
 
     stargate.update(dt, chevronPulse);
+    iris.update(dt, gateEnergy);
     dhd.update(dt, elapsed);
     activeEnv.update(dt, elapsed, gateEnergy);
     cameraController.update(rawDt);
