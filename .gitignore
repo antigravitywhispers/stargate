@@ -9,4 +9,6 @@ dist/
 research/references/acestep_work/
 research/references/tangoflux_raw/
 research/references/elevenlabs_sfx/
+research/references/elevenlabs_sfx_v2/
 research/references/cc0_foley/*.mp3
+.cache/

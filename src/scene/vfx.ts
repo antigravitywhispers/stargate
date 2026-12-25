@@ -3,47 +3,9 @@ import { STARGATE_CENTER_Y, STARGATE_INNER_RADIUS } from './stargate';
 import type { ProceduralTextureSet } from './textures';
 
 /**
- * Parametric closed dome/column mesh along +Z (v = 0 at aperture base, v = 1 at vortex apex).
- * Stores unit radial direction (cos(theta), sin(theta)) in xy and longitudinal coordinate v in z
- * so the vertex shader can evaluate 100% seamless 3D periodic noise with ZERO UV seam.
- */
-function createVortexColumnGeometry(radialSegs = 72, lengthSegs = 56): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-
-  for (let iy = 0; iy <= lengthSegs; iy++) {
-    const v = iy / lengthSegs;
-    for (let ix = 0; ix <= radialSegs; ix++) {
-      const u = ix / radialSegs;
-      const theta = u * Math.PI * 2;
-      positions.push(Math.cos(theta), Math.sin(theta), v);
-      uvs.push(u, v);
-    }
-  }
-
-  const row = radialSegs + 1;
-  for (let iy = 0; iy < lengthSegs; iy++) {
-    for (let ix = 0; ix < radialSegs; ix++) {
-      const a = iy * row + ix;
-      const b = a + 1;
-      const c = a + row;
-      const d = c + 1;
-      indices.push(a, c, b);
-      indices.push(b, c, d);
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  return geo;
-}
-
-/**
  * Seamless 2D + true 3D value noise & Fractal Brownian Motion (FBM).
- * Using 3D noise on (cos(theta), sin(theta), z) eliminates any azimuthal wrap seam on the kawoosh.
+ * Evaluated in 3D cartesian coordinates (x, y, z) so there is ZERO azimuthal UV seam
+ * and ZERO apex pole pinch when the flat event horizon extrudes into the 3D kawoosh.
  */
 const NOISE_GLSL = /* glsl */ `
 float hash21(vec2 p) {
@@ -130,31 +92,33 @@ interface SprayParticle {
 }
 
 /**
- * Real-time WebGL / GLSL Stargate SG-1 Visual Effects Suite
- * Modeled directly against screen-accurate SG-1 frames (`research/references/kawoosh/`):
+ * Unified Continuous Stargate SG-1 Visual Effects Suite
  *
- * 1. Event Horizon ("Puddle"): 100% OPAQUE (`transparent: false`, `depthWrite: true`) rich
- *    cerulean-blue liquid-water mirror with concentric outward-propagating wave rings, crisp
- *    silver-white central specular highlights, inward-snapping perimeter seal during ignition,
- *    and radial contraction collapse on shutdown.
- * 2. Unstable Vortex ("Kawoosh"): Seamless 3D-noise opaque pressurized liquid-water column
- *    erupting ~4.8m out of the sealed event horizon (concave trumpet base -> churning foaming
- *    water shaft -> rounded boiling nose -> tapering vacuum funnel retraction) + misty outer
- *    foam jacket + water spray droplets + dynamic cyan illumination.
+ * Uses ONE SINGLE continuous, high-density polar liquid mesh (`horizonMesh`) for BOTH
+ * the active Event Horizon ("puddle") AND the erupting Unstable Vortex ("kawoosh"):
+ * - Strictly 100% OPAQUE (`transparent: false`, `depthWrite: true`, `alpha = 1.0`).
+ * - At ignition, a blazing perimeter ring snaps inward sealing the puddle.
+ * - Immediately, the center of that exact same puddle mesh continuously extrudes forward along +Z
+ *   through a smooth concave liquid meniscus into a churning ~5.0m pressurized water column,
+ *   sharing the exact same cerulean-and-silver liquid texture, specular optics, and color palette
+ *   with ZERO bolted-on seam or sudden mesh pop when it flattens back into the calm event horizon.
  */
 export class StargateVfx {
   public readonly group = new THREE.Group();
 
-  // 100% Opaque Event Horizon
+  // Single Unified 100% Opaque Event Horizon + Kawoosh Liquid Mesh
   private readonly horizonMesh: THREE.Mesh;
   private readonly horizonUniforms: {
     uTime: { value: number };
-    uSealProgress: { value: number }; // 0 = empty, 0..1 = perimeter ring snapping inward, 1 = fully sealed opaque puddle
+    uSealProgress: { value: number };
+    uVortexExtend: { value: number };
+    uRetractTaper: { value: number };
+    uFlowPhase: { value: number };
     uShockwave: { value: number };
     uShutdown: { value: number };
   };
 
-  // Kawoosh Ignition Ring & Core Optical Flare
+  // Ignition Perimeter Ring & Core Optical Flare
   private readonly flashMesh: THREE.Mesh;
   private readonly flashUniforms: {
     uTime: { value: number };
@@ -162,19 +126,7 @@ export class StargateVfx {
     uRingRadius: { value: number };
   };
 
-  // Seamless 3D Churning Liquid-Water Kawoosh Column (Opaque Core + Subtle Frothy Outer Mantle)
-  private readonly vortexCoreMesh: THREE.Mesh;
-  private readonly vortexMistMesh: THREE.Mesh;
-  private readonly vortexUniforms: {
-    uTime: { value: number };
-    uExtend: { value: number };
-    uRetractTaper: { value: number };
-    uFlowPhase: { value: number };
-    uMistAlpha: { value: number };
-    uApertureR: { value: number };
-  };
-
-  // Spray & Droplet Particles
+  // Water Spray & Droplet Particles bursting off the churning crest
   private readonly sprayCount = 260;
   private readonly sprayParticles: SprayParticle[] = [];
   private readonly sprayPositions: Float32Array;
@@ -198,15 +150,19 @@ export class StargateVfx {
     this.group.name = 'StargateVfx';
     this.group.position.set(0, STARGATE_CENTER_Y, 0);
 
-    // --- 1. 100% OPAQUE LIQUID-WATER EVENT HORIZON ("PUDDLE") ---
+    // --- 1. UNIFIED CONTINUOUS 100% OPAQUE EVENT HORIZON + KAWOOSH SURFACE ---
     this.horizonUniforms = {
       uTime: { value: 0 },
       uSealProgress: { value: 0 },
+      uVortexExtend: { value: 0 },
+      uRetractTaper: { value: 0 },
+      uFlowPhase: { value: 0 },
       uShockwave: { value: 1.0 },
       uShutdown: { value: 0 },
     };
 
-    const subdivHorizonGeo = this.createSubdividedDiskGeometry(STARGATE_INNER_RADIUS + 0.035, 72, 28);
+    // High-density polar disk (96 radial x 76 concentric rings) for silky-smooth meniscus & churning billows
+    const unifiedDiskGeo = this.createSubdividedDiskGeometry(STARGATE_INNER_RADIUS + 0.035, 96, 76);
 
     const horizonMat = new THREE.ShaderMaterial({
       transparent: false,
@@ -215,26 +171,103 @@ export class StargateVfx {
       uniforms: this.horizonUniforms,
       vertexShader: /* glsl */ `
         uniform float uTime;
+        uniform float uVortexExtend;
+        uniform float uRetractTaper;
+        uniform float uFlowPhase;
         uniform float uShockwave;
         uniform float uShutdown;
-        varying vec2 vUvPos;
+
+        varying vec2 vFlatUv;
+        varying vec3 vLocalPos;
         varying vec3 vWorldPos;
+        varying vec3 vWorldNormal;
+        varying float vExtrude01;
+        varying float vTurb;
 
         ${NOISE_GLSL}
 
-        void main() {
-          vec2 p = position.xy;
-          float r = length(p) / ${STARGATE_INNER_RADIUS.toFixed(3)};
-          vUvPos = p / ${STARGATE_INNER_RADIUS.toFixed(3)};
+        vec3 evalSurface(vec2 flatNorm, out float outTurb, out float outZ) {
+          float R = ${STARGATE_INNER_RADIUS.toFixed(3)};
+          float r0 = length(flatNorm);
+          vec2 dirXY = r0 > 1e-5 ? (flatNorm / r0) : vec2(1.0, 0.0);
 
+          // Continuous single-membrane Kawoosh extrusion:
+          // rNorm = 1 at outer rim (anchored flush in gate ring), rNorm = 0 at dead center.
+          float rNorm = clamp(r0 / 0.92, 0.0, 1.0);
+          float v = 1.0 - rNorm;
+          float ext = clamp(uVortexExtend, 0.0, 1.08);
+
+          // C2-smooth axial rise: dz/dr = 0 at BOTH the outer meniscus AND the rounded nose dome!
+          float s = smoothstep(1.0, 0.0, rNorm);
+          float zProfile = s * (1.42 - 0.42 * s);
+          float zVortex = zProfile * 4.95 * ext;
+
+          // Smooth radial reshaping into a thick pressurized water column (tapers cleanly on suction pullback)
+          float meniscusR = mix(0.92, 0.62, smoothstep(0.0, 0.24, v));
+          float shaftR = mix(0.62, 0.56, smoothstep(0.20, 0.78, v));
+          float colR = mix(meniscusR, shaftR, smoothstep(0.10, 0.28, v));
+          float noseCap = sqrt(max(0.0, 1.0 - pow(clamp((v - 0.70) / 0.30, 0.0, 1.0), 2.0)));
+          float suctionPinch = mix(1.0, 1.0 - 0.64 * smoothstep(0.14, 0.92, v), uRetractTaper);
+          float rVortexNorm = colR * noseCap * suctionPinch;
+
+          float radialBlend = smoothstep(0.0, 0.42, ext) * smoothstep(0.94, 0.80, r0);
+          float rCurNorm = mix(r0, rVortexNorm, radialBlend);
+
+          // Seamless 3D cartesian noise (ZERO UV seam, ZERO pole pinch)
+          vec3 sample3D = vec3(dirXY * rCurNorm * 2.5, zVortex * 0.85 - uFlowPhase);
+          float n1 = fbm3(sample3D);
+          float n2 = fbm3(sample3D * 2.15 + vec3(7.1, 11.3, -uFlowPhase * 0.55));
+          float n3 = fbm3(sample3D * 4.10 + vec3(-4.3, 5.9, -uFlowPhase * 0.90));
+          float turb = n1 * 0.52 + n2 * 0.33 + n3 * 0.15;
+          outTurb = turb;
+
+          // Calm flat Event Horizon ripples
           float dirSign = mix(1.0, -2.4, smoothstep(0.0, 0.35, uShutdown));
-          float radialWave = sin(r * 18.0 - uTime * 3.4 * dirSign) * 0.028 * (1.0 - r * 0.55);
-          float orgWave = (fbm2(vUvPos * 2.4 + vec2(uTime * 0.24, -uTime * 0.19)) - 0.5) * 0.065;
-          float shock = exp(-pow((r - uShockwave * 1.12) * 8.0, 2.0)) * (1.0 - uShockwave) * 0.15;
+          float radialWave = sin(r0 * 17.0 - uTime * 3.1 * dirSign) * 0.025 * (1.0 - r0 * 0.55);
+          float orgWave = (fbm2(flatNorm * 2.5 + vec2(uTime * 0.22, -uTime * 0.18)) - 0.5) * 0.06;
+          float shock = exp(-pow((r0 - uShockwave * 1.12) * 8.0, 2.0)) * (1.0 - uShockwave) * 0.14;
+          float flatDisp = (radialWave + orgWave + shock) * (1.0 - smoothstep(0.86, 1.0, r0));
 
-          float disp = (radialWave + orgWave + shock) * (1.0 - smoothstep(0.86, 1.0, r));
-          vec3 displaced = vec3(position.x, position.y, position.z + disp);
-          vec4 wp = modelMatrix * vec4(displaced, 1.0);
+          // Billowing pressurized 3D water crests (radial billow tapers cleanly to 0 at apex)
+          float extrudeEnv = smoothstep(0.02, 0.20, v) * clamp(ext, 0.0, 1.0);
+          float apexSafe = smoothstep(0.03, 0.22, rCurNorm);
+          float radialBillow = (turb - 0.46) * 0.58 * extrudeEnv * apexSafe;
+          float axialBillow = (turb - 0.48) * 0.44 * extrudeEnv;
+
+          float rFinal = max(0.0, rCurNorm * R + radialBillow);
+          float zFinal = zVortex + axialBillow + flatDisp * (1.0 - extrudeEnv * 0.65);
+          outZ = zVortex;
+          return vec3(dirXY * rFinal, zFinal);
+        }
+
+        void main() {
+          float R = ${STARGATE_INNER_RADIUS.toFixed(3)};
+          vec2 flatNorm = position.xy / R;
+          vFlatUv = flatNorm;
+
+          float turbC = 0.0;
+          float zC = 0.0;
+          vec3 localPos = evalSurface(flatNorm, turbC, zC);
+          vTurb = turbC;
+          vLocalPos = localPos;
+          vExtrude01 = clamp(zC / 2.2, 0.0, 1.0);
+
+          // Smooth Phong-interpolated normal via cartesian finite differences (ZERO flat triangle facets or pole star!)
+          vec3 localN = vec3(0.0, 0.0, 1.0);
+          if (uVortexExtend > 0.002) {
+            float dummyT = 0.0;
+            float dummyZ = 0.0;
+            float eps = 0.022;
+            vec3 pX = evalSurface(flatNorm + vec2(eps, 0.0), dummyT, dummyZ);
+            vec3 pY = evalSurface(flatNorm + vec2(0.0, eps), dummyT, dummyZ);
+            vec3 cN = cross(pX - localPos, pY - localPos);
+            if (length(cN) > 1e-6) {
+              localN = normalize(cN);
+            }
+          }
+          vWorldNormal = normalize(mat3(modelMatrix) * localN);
+
+          vec4 wp = modelMatrix * vec4(localPos, 1.0);
           vWorldPos = wp.xyz;
           gl_Position = projectionMatrix * viewMatrix * wp;
         }
@@ -242,17 +275,22 @@ export class StargateVfx {
       fragmentShader: /* glsl */ `
         uniform float uTime;
         uniform float uSealProgress;
+        uniform float uVortexExtend;
+        uniform float uFlowPhase;
         uniform float uShockwave;
         uniform float uShutdown;
-        varying vec2 vUvPos;
+
+        varying vec2 vFlatUv;
+        varying vec3 vLocalPos;
         varying vec3 vWorldPos;
+        varying vec3 vWorldNormal;
+        varying float vExtrude01;
+        varying float vTurb;
 
         ${NOISE_GLSL}
 
         float puddleHeight(vec2 uv, float t, float dirSign) {
           float r = length(uv);
-          // Subtle concentric ripples broken up cleanly by organic multi-directional water swells
-          // (matching event_horizon.sheet.png without hard bullseye rings)
           float ring1 = sin(r * 17.0 - t * 3.1 * dirSign) * 0.11 * (1.0 - r * 0.45);
           float ring2 = sin(r * 29.0 - t * 4.6 * dirSign + 1.3) * 0.055 * (1.0 - r * 0.55);
           vec2 warp = vec2(
@@ -265,15 +303,14 @@ export class StargateVfx {
         }
 
         void main() {
-          float r = length(vUvPos);
+          float r = length(vFlatUv);
           if (r > 1.005 || uSealProgress <= 0.005) discard;
 
-          // Ignition inward-sweeping perimeter seal (Frame 1-2 of SG-1 kawoosh):
-          // Everything OUTSIDE the inward-contracting opening hole is immediately 100% opaque water!
+          // Inward-snapping perimeter energy seal during kawoosh ignition
           float openHoleR = max(0.0, 1.0 - uSealProgress);
           if (uSealProgress < 0.999 && r < openHoleR) discard;
 
-          // Shutdown radial contraction collapse (100% opaque shrinking water disk)
+          // Shutdown radial contraction collapse
           float collapseRadius = mix(1.02, 0.012, pow(clamp((uShutdown - 0.20) / 0.68, 0.0, 1.0), 2.1));
           if (uShutdown > 0.20 && r > collapseRadius) discard;
           if (uShutdown >= 0.96) discard;
@@ -281,64 +318,86 @@ export class StargateVfx {
           float dirSign = mix(1.0, -3.0, smoothstep(0.0, 0.28, uShutdown));
           float t = uTime;
 
-          // Compute crisp liquid surface normals via finite differences
+          // 1) Calm flat Event Horizon analytical wave normal (used when flat & smoothly blended at base)
           float eps = 0.015;
-          float hC = puddleHeight(vUvPos, t, dirSign);
-          float hX = puddleHeight(vUvPos + vec2(eps, 0.0), t, dirSign);
-          float hY = puddleHeight(vUvPos + vec2(0.0, eps), t, dirSign);
-          vec3 N = normalize(vec3((hC - hX) * 3.1, (hC - hY) * 3.1, 1.0));
-          if (!gl_FrontFacing) N.z = -N.z;
+          float hC = puddleHeight(vFlatUv, t, dirSign);
+          float hX = puddleHeight(vFlatUv + vec2(eps, 0.0), t, dirSign);
+          float hY = puddleHeight(vFlatUv + vec2(0.0, eps), t, dirSign);
+          vec3 Nflat = normalize(vec3((hC - hX) * 4.3, (hC - hY) * 4.3, 1.0));
+          if (!gl_FrontFacing) Nflat.z = -Nflat.z;
+
+          // 2) Smooth Phong-interpolated 3D liquid surface normal + 3D water micro-ripples (ZERO facets!)
+          vec3 Ngeom = normalize(vWorldNormal);
+          if (!gl_FrontFacing) Ngeom = -Ngeom;
+
+          // Continuous 3D water surface detail in unified object space (matches puddle scale smoothly!)
+          vec3 p3 = vLocalPos * 1.15 + vec3(0.0, 0.0, -uFlowPhase * 0.95);
+          float microA = fbm3(p3 * 1.9 + vec3(t * 0.25, -t * 0.20, 0.0));
+          float microB = fbm3(p3 * 3.8 + vec3(-t * 0.30, t * 0.22, 4.1));
+          float waterRip = (microA * 0.6 + microB * 0.4);
+
+          // Perturb 3D geometric normal with subtle liquid chop so the extruded column gleams like the puddle!
+          vec3 N3d = normalize(Ngeom + vec3(microA - 0.5, microB - 0.5, waterRip - 0.5) * 0.45);
+          float extBlend = smoothstep(0.02, 0.35, vExtrude01);
+          vec3 N = normalize(mix(Nflat, N3d, extBlend));
 
           vec3 V = normalize(cameraPosition - vWorldPos);
           float ndotv = abs(dot(N, V));
 
-          // Glossy liquid-water specular highlights (crisp glinting reflections matching SG-1 puddle)
-          vec3 L1 = normalize(vec3(0.25, 0.55, 0.80));
-          vec3 L2 = normalize(vec3(-0.42, 0.32, 0.84));
-          vec3 L3 = normalize(vec3(0.05, -0.22, 0.97));
-          float s1 = pow(max(dot(N, normalize(L1 + V)), 0.0), 55.0);
-          float s2 = pow(max(dot(N, normalize(L2 + V)), 0.0), 42.0);
-          float s3 = pow(max(dot(N, normalize(L3 + V)), 0.0), 95.0);
-          float glint = smoothstep(0.24, 0.82, s1 * 1.05 + s2 * 0.80 + s3 * 1.10);
+          // Unified glossy liquid-mercury specular highlights across BOTH puddle & kawoosh!
+          // Crisp, high-contrast facets so cerulean blue troughs stay rich beside silver-white crests.
+          vec3 L1 = normalize(vec3(-0.36, 0.66, 0.66));
+          vec3 L2 = normalize(vec3(0.44, 0.32, 0.84));
+          vec3 L3 = normalize(vec3(-0.08, -0.34, 0.94));
+          float s1 = pow(max(dot(N, normalize(L1 + V)), 0.0), mix(68.0, 42.0, extBlend));
+          float s2 = pow(max(dot(N, normalize(L2 + V)), 0.0), mix(52.0, 34.0, extBlend));
+          float s3 = pow(max(dot(N, normalize(L3 + V)), 0.0), mix(110.0, 62.0, extBlend));
+          float glint = smoothstep(0.32, 0.84, s1 * 0.95 + s2 * 0.78 + s3 * 0.88);
 
-          // Subtle subsurface caustic ribbons for watery depth
-          vec2 pUv = vUvPos + V.xy * 0.055;
-          float c1 = fbm2(pUv * 5.0 + vec2(t * 0.22, -t * 0.26));
-          float c2 = fbm2(pUv * 6.4 - vec2(t * 0.24, t * 0.19) + vec2(2.7, 6.1));
-          float caustic = pow(clamp(1.0 - abs(c1 - c2) * 3.8, 0.0, 1.0), 2.2);
+          // Unified subsurface water caustics (seamless from flat disk straight onto the extruded column!)
+          vec3 causticCoord = p3 * 1.45 + vec3(V.xy * 0.14, 0.0);
+          float c1 = fbm3(causticCoord + vec3(t * 0.24, -t * 0.26, 0.0));
+          float c2 = fbm3(causticCoord * 1.32 - vec3(t * 0.22, t * 0.18, -2.7));
+          float caustic = pow(clamp(1.0 - abs(c1 - c2) * 3.6, 0.0, 1.0), 2.3);
 
-          // Authentic SG-1 steel-cerulean -> bright center blue water palette (100% opaque!)
-          vec3 edgeDeep = vec3(0.06, 0.20, 0.44);
-          vec3 midWater = vec3(0.14, 0.41, 0.74);
-          vec3 centerGlow = vec3(0.32, 0.68, 0.94);
+          // ONE SINGLE UNIFIED CERULEAN-BLUE & SILVER-WHITE LIQUID PALETTE (100% continuous!)
+          vec3 edgeDeep = vec3(0.05, 0.18, 0.42);
+          vec3 midWater = vec3(0.12, 0.39, 0.74);
+          vec3 brightAqua = vec3(0.32, 0.70, 0.96);
           vec3 silverWhite = vec3(0.95, 0.99, 1.0);
 
           float radialCore = 1.0 - smoothstep(0.0, 0.88, r);
-          vec3 col = mix(edgeDeep, midWater, clamp(0.42 + hC * 0.55 + radialCore * 0.35, 0.0, 1.0));
-          col = mix(col, centerGlow, radialCore * 0.52 + caustic * 0.24);
+          float diff = max(dot(N, L1), 0.0) * 0.60 + max(dot(N, L2), 0.0) * 0.42;
+          float surfaceVar = mix(0.36 + hC * 0.58 + radialCore * 0.26, 0.26 + diff * 0.72 + (waterRip - 0.36) * 0.46, extBlend);
 
-          // Signature concentrated white-silver specular water-crest glints near center
-          float centerBoost = mix(0.38, 1.48, 1.0 - smoothstep(0.0, 0.82, r));
-          col += mix(centerGlow, silverWhite, 0.85) * glint * centerBoost * 1.15;
-          // Soft luminous core bloom in middle of the puddle
-          col += vec3(0.45, 0.78, 1.0) * exp(-r * r * 5.2) * 0.34;
+          vec3 col = mix(edgeDeep, midWater, clamp(surfaceVar, 0.0, 1.0));
+          col = mix(col, brightAqua, clamp(radialCore * 0.34 * (1.0 - extBlend * 0.50) + caustic * 0.30 + extBlend * smoothstep(0.44, 0.80, vTurb * 0.55 + waterRip * 0.55) * 0.52, 0.0, 1.0));
 
-          // Bright leading rim while perimeter ring is sealing inward during kawoosh ignition
+          // Glossy white-silver liquid specular crests (smoothly transition into churning foam crests on the column!)
+          float centerBoost = mix(0.45, 0.96, 1.0 - smoothstep(0.0, 0.82, r));
+          float foamCrest = smoothstep(0.54, 0.84, vTurb * 0.52 + waterRip * 0.52 + caustic * 0.26) * extBlend;
+          float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), 2.5);
+
+          col += mix(brightAqua, silverWhite, 0.88) * glint * mix(centerBoost * 0.88, 0.72, extBlend);
+          col = mix(col, silverWhite, clamp(foamCrest * 0.46 + fresnel * extBlend * 0.28, 0.0, 0.78));
+          // Soft luminous energy heart in the middle of the portal (gentle so water detail never blows out)
+          col += vec3(0.34, 0.72, 0.98) * exp(-r * r * 5.2) * (0.20 + 0.06 * uVortexExtend) * (1.0 - extBlend * 0.45);
+
+          // Bright leading rim while perimeter ring seals inward
           if (uSealProgress < 0.999) {
             float sealEdge = exp(-abs(r - openHoleR) * 26.0);
             col += silverWhite * sealEdge * 2.4;
           }
 
-          // Concentric shockwave ring after kawoosh snaps back into puddle
+          // Concentric shockwave ripple right as the kawoosh finishes flattening back into the puddle
           float shockRing = exp(-pow((r - uShockwave * 1.12) * 9.5, 2.0)) * (1.0 - uShockwave);
           col += silverWhite * shockRing * 1.45;
 
-          // Subtle dark seating vignette right where the liquid meets the inner metal collar
+          // Subtle dark seating collar right against the inner Stargate metal lip
           float collarSeat = smoothstep(1.005, 0.93, r);
-          float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), 2.6);
-          col = col * (0.72 + 0.28 * collarSeat) + vec3(0.28, 0.72, 0.98) * fresnel * 0.22;
+          col = col * (0.72 + 0.28 * collarSeat) + vec3(0.28, 0.72, 0.98) * fresnel * 0.24;
 
-          // Bright contracting rim + central flash during shutdown
+          // Shutdown contracting rim + central flash
           if (uShutdown > 0.20) {
             float collapseRim = exp(-abs(r - collapseRadius) * 30.0);
             col += silverWhite * collapseRim * 2.0;
@@ -352,9 +411,11 @@ export class StargateVfx {
       `,
     });
 
-    this.horizonMesh = new THREE.Mesh(subdivHorizonGeo, horizonMat);
+    this.horizonMesh = new THREE.Mesh(unifiedDiskGeo, horizonMat);
     this.horizonMesh.visible = false;
     this.horizonMesh.renderOrder = 1;
+    // Prevent frustum culling from clipping the extruded 5m kawoosh when only the tip is in view
+    this.horizonMesh.frustumCulled = false;
     this.group.add(this.horizonMesh);
 
     // --- 2. IGNITION PERIMETER RING & CORE FLARE ---
@@ -388,7 +449,6 @@ export class StargateVfx {
           if (r > 1.15 || uIntensity <= 0.004) discard;
           float ringGlow = exp(-pow((r - uRingRadius) * 14.0, 2.0));
           float coreFlare = exp(-r * 3.4) * (1.0 - smoothstep(0.15, 0.85, uRingRadius));
-          // Subtle horizontal anamorphic lens streak on peak ignition
           float streak = exp(-abs(vPos.y) * 26.0) * exp(-abs(vPos.x) * 1.4) * (1.0 - uRingRadius) * 0.55;
           float e = (ringGlow * 1.3 + coreFlare * 1.5 + streak) * uIntensity;
           vec3 col = mix(vec3(0.22, 0.72, 1.0), vec3(0.96, 0.99, 1.0), clamp(e * 0.6, 0.0, 1.0));
@@ -401,179 +461,19 @@ export class StargateVfx {
       new THREE.CircleGeometry(STARGATE_INNER_RADIUS * 1.08, 64),
       flashMat,
     );
-    this.flashMesh.position.z = 0.06;
+    this.flashMesh.position.z = 0.08;
     this.flashMesh.visible = false;
     this.flashMesh.renderOrder = 4;
     this.group.add(this.flashMesh);
 
-    // --- 3. SEAMLESS 3D CHURNING LIQUID-WATER KAWOOSH COLUMN ---
-    this.vortexUniforms = {
-      uTime: { value: 0 },
-      uExtend: { value: 0 },
-      uRetractTaper: { value: 0 },
-      uFlowPhase: { value: 0 },
-      uMistAlpha: { value: 0 },
-      uApertureR: { value: STARGATE_INNER_RADIUS * 0.95 },
-    };
-
-    const vortexGeo = createVortexColumnGeometry(72, 56);
-
-    const buildVortexMat = (isOuterMist: boolean) =>
-      new THREE.ShaderMaterial({
-        transparent: isOuterMist,
-        depthWrite: !isOuterMist,
-        side: THREE.DoubleSide,
-        blending: isOuterMist ? THREE.AdditiveBlending : THREE.NormalBlending,
-        uniforms: {
-          ...this.vortexUniforms,
-          uLayerScale: { value: isOuterMist ? 1.07 : 1.0 },
-          uIsMist: { value: isOuterMist ? 1.0 : 0.0 },
-        },
-        vertexShader: /* glsl */ `
-          uniform float uTime;
-          uniform float uExtend;
-          uniform float uRetractTaper;
-          uniform float uFlowPhase;
-          uniform float uApertureR;
-          uniform float uLayerScale;
-          uniform float uIsMist;
-
-          varying vec3 vWorldPos;
-          varying vec3 vSamplePos;
-          varying float vLong;
-          varying float vTurb;
-          varying float vCrest;
-
-          ${NOISE_GLSL}
-
-          void main() {
-            vec2 dirXY = position.xy; // Unit circle (cos theta, sin theta)
-            float v = position.z;     // 0.0 = anchored flush in puddle, 1.0 = leading tip
-            vLong = v;
-
-            // Screen-accurate SG-1 Kawoosh silhouette (matching unstable_vortex.jpg):
-            // 1) Concave liquid base flaring smoothly out of the sealed puddle (r = 0.88 -> 0.64)
-            // 2) Thick, powerful, ragged pressurized water column (r = 0.64 -> 0.58, NO narrow pinched ball!)
-            // 3) Turbulent foaming rounded front blast head at v = 0.78..1.0
-            // 4) Tapering suction funnel during vacuum pullback
-            float baseFlare = mix(0.88, 0.64, smoothstep(0.0, 0.16, v));
-            float columnTaper = mix(0.64, 0.56, smoothstep(0.14, 0.82, v));
-            float profile = mix(baseFlare, columnTaper, smoothstep(0.08, 0.24, v));
-            float capClose = sqrt(max(0.0, 1.0 - pow(clamp((v - 0.74) / 0.26, 0.0, 1.0), 2.0)));
-            float suctionPinch = mix(1.0, 1.0 - 0.66 * smoothstep(0.12, 0.92, v), uRetractTaper);
-
-            float rNorm = profile * capClose * suctionPinch * uLayerScale;
-            float rBase = uApertureR * rNorm;
-
-            // TRUE 3D cartesian position for noise: dirXY * rNorm collapses smoothly to (0,0) at the tip,
-            // eliminating BOTH the azimuthal UV seam AND the front apex pole-pinch artifact!
-            vec3 sampleBase = vec3(dirXY * rNorm * 2.8, v * 4.4);
-            vSamplePos = sampleBase;
-
-            // Multi-scale chunky churning water billows (violent high-pressure liquid splash relief)
-            float n1 = fbm3(sampleBase + vec3(0.0, 0.0, -uFlowPhase));
-            float n2 = fbm3(sampleBase * 2.15 + vec3(7.1, 11.3, -uFlowPhase * 1.55));
-            float n3 = fbm3(sampleBase * 4.2 + vec3(-4.3, 5.9, -uFlowPhase * 2.1));
-            float turb = n1 * 0.50 + n2 * 0.34 + n3 * 0.16;
-            vTurb = turb;
-            vCrest = smoothstep(0.45, 0.76, turb);
-
-            // Heavy jagged churning billows along shaft & front blast head
-            float env = smoothstep(0.0, 0.12, v);
-            float dispAmp = (0.76 + uIsMist * 0.32) * env * clamp(uExtend, 0.15, 1.0);
-            float radialDisplace = (turb - 0.44) * dispAmp * (0.45 + 0.55 * capClose);
-            float r = max(0.015, rBase + radialDisplace);
-
-            float maxLen = 5.15 * uExtend;
-            float axialBillow = (turb - 0.46) * 0.62 * env * uExtend;
-            float z = pow(v, 0.90) * maxLen + axialBillow;
-
-            vec3 p = vec3(dirXY * r, z);
-            vec4 wp = modelMatrix * vec4(p, 1.0);
-            vWorldPos = wp.xyz;
-            gl_Position = projectionMatrix * viewMatrix * wp;
-          }
-        `,
-        fragmentShader: /* glsl */ `
-          uniform float uTime;
-          uniform float uFlowPhase;
-          uniform float uMistAlpha;
-          uniform float uIsMist;
-
-          varying vec3 vWorldPos;
-          varying vec3 vSamplePos;
-          varying float vLong;
-          varying float vTurb;
-          varying float vCrest;
-
-          ${NOISE_GLSL}
-
-          void main() {
-            // Crisp churning water facet normals from displaced world-space derivatives
-            vec3 dPdx = dFdx(vWorldPos);
-            vec3 dPdy = dFdy(vWorldPos);
-            vec3 N = normalize(cross(dPdx, dPdy));
-            if (!gl_FrontFacing) N = -N;
-            vec3 V = normalize(cameraPosition - vWorldPos);
-
-            // High-frequency foaming water turbulence in seamless 3D cartesian coordinates (ZERO pole pinch!)
-            float micro = fbm3(vSamplePos * 3.1 + vec3(2.4, -3.1, -uFlowPhase * 2.0));
-            float froth = fbm3(vSamplePos * 6.2 + vec3(-5.2, 4.7, -uFlowPhase * 2.6));
-            float foam = smoothstep(0.42, 0.74, vTurb * 0.50 + micro * 0.36 + froth * 0.24);
-            float fineSpray = smoothstep(0.54, 0.80, micro * 0.55 + froth * 0.45 + vCrest * 0.25);
-
-            // Directional winter moonlight + internal glow
-            vec3 Lmoon = normalize(vec3(-0.35, 0.78, 0.52));
-            vec3 Lfront = normalize(vec3(0.28, 0.32, 0.90));
-            float diff = max(dot(N, Lmoon), 0.0) * 0.70 + max(dot(N, Lfront), 0.0) * 0.45;
-            float spec = pow(max(dot(N, normalize(Lmoon + V)), 0.0), 36.0) * 0.85
-                       + pow(max(dot(N, normalize(Lfront + V)), 0.0), 58.0) * 0.75;
-            float fresnel = pow(1.0 - abs(dot(N, V)), 2.0);
-
-            // Screen-accurate dense pressurized churning water palette (matching unstable_vortex.jpg):
-            vec3 deepHollow = vec3(0.07, 0.16, 0.32);
-            vec3 waterMid = vec3(0.20, 0.44, 0.70);
-            vec3 brightAqua = vec3(0.52, 0.80, 0.95);
-            vec3 crispFoam = vec3(0.93, 0.98, 1.0);
-
-            float noseEnergy = smoothstep(0.55, 0.98, vLong) * 0.28;
-            float baseBlend = (1.0 - smoothstep(0.0, 0.16, vLong)) * 0.22;
-
-            vec3 col = mix(deepHollow, waterMid, clamp(0.26 + diff * 0.78 + baseBlend, 0.0, 1.0));
-            col = mix(col, brightAqua, clamp(foam * 0.76 + fresnel * 0.34 + noseEnergy, 0.0, 1.0));
-            col = mix(col, crispFoam, clamp(fineSpray * 0.62 + spec * 0.62 + fresnel * foam * 0.45, 0.0, 1.0));
-
-            if (uIsMist > 0.5) {
-              // Ragged frothy outer spray wisps around turbulent edges
-              float mistMask = smoothstep(0.46, 0.82, fineSpray * 0.72 + froth * 0.35 + fresnel * 0.55);
-              float collarFade = smoothstep(0.04, 0.18, vLong);
-              float a = mistMask * collarFade * uMistAlpha * 0.42;
-              if (a < 0.015) discard;
-              gl_FragColor = vec4(mix(brightAqua, crispFoam, 0.72), a);
-            } else {
-              // 100% OPAQUE churning pressurized liquid water core
-              gl_FragColor = vec4(col, 1.0);
-            }
-          }
-        `,
-      });
-
-    this.vortexCoreMesh = new THREE.Mesh(vortexGeo, buildVortexMat(false));
-    this.vortexMistMesh = new THREE.Mesh(vortexGeo, buildVortexMat(true));
-    this.vortexCoreMesh.visible = false;
-    this.vortexMistMesh.visible = false;
-    this.vortexCoreMesh.renderOrder = 2;
-    this.vortexMistMesh.renderOrder = 3;
-    this.group.add(this.vortexCoreMesh, this.vortexMistMesh);
-
-    // --- 4. KAWOOSH WATER SPRAY DROPLETS ---
+    // --- 3. KAWOOSH WATER SPRAY DROPLETS ---
     this.sprayPositions = new Float32Array(this.sprayCount * 3);
     this.sprayGeo = new THREE.BufferGeometry();
     this.sprayGeo.setAttribute('position', new THREE.BufferAttribute(this.sprayPositions, 3));
     this.sprayMat = new THREE.PointsMaterial({
       map: textures.softParticleMap,
       color: 0xbceeff,
-      size: 0.20,
+      size: 0.19,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -588,9 +488,9 @@ export class StargateVfx {
     for (let i = 0; i < this.sprayCount; i++) {
       this.sprayParticles.push({
         angle: (i / this.sprayCount) * Math.PI * 2 + Math.sin(i * 12.7) * 0.4,
-        radialOffset: 0.45 + ((i * 29) % 100) / 100 * 1.1,
-        radialSpeed: 0.65 + ((i * 37) % 100) / 70,
-        zSpeed: 2.8 + ((i * 53) % 100) / 26,
+        radialOffset: 0.45 + ((i * 29) % 100) / 100 * 1.05,
+        radialSpeed: 0.60 + ((i * 37) % 100) / 72,
+        zSpeed: 2.9 + ((i * 53) % 100) / 26,
         x: 0,
         y: 0,
         z: 0,
@@ -600,7 +500,7 @@ export class StargateVfx {
       });
     }
 
-    // --- 5. DYNAMIC EVENT HORIZON & VORTEX LIGHTS ---
+    // --- 4. DYNAMIC EVENT HORIZON & VORTEX LIGHTS ---
     this.frontLight = new THREE.PointLight(0x3ec0ff, 0, 26, 1.5);
     this.frontLight.position.set(0, 0, 1.25);
     this.group.add(this.frontLight);
@@ -658,6 +558,8 @@ export class StargateVfx {
     this.horizonSealed = false;
     this.horizonUniforms.uShutdown.value = 0;
     this.horizonUniforms.uSealProgress.value = 0.01;
+    this.horizonUniforms.uVortexExtend.value = 0;
+    this.horizonUniforms.uRetractTaper.value = 0;
     this.horizonMesh.visible = true;
     this.shockwaveTimer = 10;
 
@@ -681,9 +583,12 @@ export class StargateVfx {
     if (active) {
       this.horizonUniforms.uShutdown.value = 0;
       this.horizonUniforms.uSealProgress.value = 1.0;
+      this.horizonUniforms.uVortexExtend.value = 0;
+      this.horizonUniforms.uRetractTaper.value = 0;
       this.horizonMesh.visible = true;
     } else {
       this.horizonUniforms.uSealProgress.value = 0;
+      this.horizonUniforms.uVortexExtend.value = 0;
       this.horizonMesh.visible = false;
     }
   }
@@ -691,6 +596,7 @@ export class StargateVfx {
   public setShutdownProgress(progress01: number): void {
     const p = THREE.MathUtils.clamp(progress01, 0, 1);
     this.horizonUniforms.uShutdown.value = p;
+    this.horizonUniforms.uVortexExtend.value = 0;
     if (p >= 0.97) {
       this.horizonSealed = false;
       this.horizonUniforms.uSealProgress.value = 0;
@@ -703,11 +609,11 @@ export class StargateVfx {
     this.kawooshElapsed = 0;
     this.horizonSealed = false;
     this.horizonUniforms.uSealProgress.value = 0;
+    this.horizonUniforms.uVortexExtend.value = 0;
+    this.horizonUniforms.uRetractTaper.value = 0;
     this.horizonUniforms.uShutdown.value = 0;
     this.horizonMesh.visible = false;
     this.flashMesh.visible = false;
-    this.vortexCoreMesh.visible = false;
-    this.vortexMistMesh.visible = false;
     this.sprayPoints.visible = false;
     this.frontLight.intensity = 0;
     this.backLight.intensity = 0;
@@ -722,7 +628,6 @@ export class StargateVfx {
   public update(dt: number, elapsed: number): void {
     this.horizonUniforms.uTime.value = elapsed;
     this.flashUniforms.uTime.value = elapsed;
-    this.vortexUniforms.uTime.value = elapsed;
 
     let vortexEnergy = 0;
 
@@ -730,8 +635,8 @@ export class StargateVfx {
       this.kawooshElapsed += dt;
       const t = this.kawooshElapsed;
 
-      // Phase 1 (0.00 - 0.42s): Perimeter ring ignites & snaps inward, sealing the 100% OPAQUE puddle!
-      const seal = THREE.MathUtils.smoothstep(t, 0.02, 0.40);
+      // Phase 1 (0.00 - 0.40s): Perimeter ring ignites & snaps inward, sealing the 100% OPAQUE puddle!
+      const seal = THREE.MathUtils.smoothstep(t, 0.02, 0.38);
       this.horizonUniforms.uSealProgress.value = seal;
       this.horizonMesh.visible = seal > 0.005;
       if (seal >= 0.999) {
@@ -743,58 +648,46 @@ export class StargateVfx {
         this.flashUniforms.uRingRadius.value = ringR;
         const rampUp = THREE.MathUtils.smoothstep(t, 0.0, 0.25);
         const rampDown = 1.0 - THREE.MathUtils.smoothstep(t, 0.36, 0.85);
-        this.flashUniforms.uIntensity.value = rampUp * rampDown * 1.9;
+        this.flashUniforms.uIntensity.value = rampUp * rampDown * 1.85;
         this.flashMesh.visible = this.flashUniforms.uIntensity.value > 0.01;
       } else {
         this.flashMesh.visible = false;
       }
 
-      // Phases 2-4 (0.34 - 2.68s): Opaque churning pressurized water column erupts & snaps back
-      if (t >= 0.34 && t < 2.70) {
+      // Phases 2-4 (0.32 - 2.72s): Same unified liquid sheet smoothly extrudes into 5m kawoosh & flattens back!
+      if (t >= 0.32 && t < 2.75) {
         let extend = 0;
         let retractTaper = 0;
-        let flowVel = 3.6;
-        let mistAlpha = 1.0;
+        let flowVel = 3.2;
 
         if (t < 1.32) {
-          // Explosive pressurized water-cannon surge
-          const u = (t - 0.34) / 0.98;
+          const u = (t - 0.32) / 1.0;
           extend = 1.0 - Math.pow(1.0 - u, 2.8);
           retractTaper = 0.0;
-          flowVel = 4.4;
-          mistAlpha = THREE.MathUtils.smoothstep(t, 0.34, 0.52);
+          flowVel = 4.2;
         } else if (t < 1.82) {
-          // Turbulent apex boil
           const u = (t - 1.32) / 0.50;
           extend = 1.0 + Math.sin(u * Math.PI) * 0.035;
-          retractTaper = u * 0.18;
-          flowVel = 2.0 - u * 3.8;
-          mistAlpha = 1.0;
+          retractTaper = u * 0.16;
+          flowVel = 1.8 - u * 3.6;
         } else {
-          // Rapid vacuum suction narrowing into a tapering stream back into the puddle
-          const u = (t - 1.82) / 0.86;
-          extend = Math.max(0.0, 1.0 - Math.pow(u, 1.7));
-          retractTaper = Math.min(1.0, 0.18 + u * 0.95);
-          flowVel = -6.2;
-          mistAlpha = 1.0 - THREE.MathUtils.smoothstep(u, 0.65, 1.0);
+          const u = (t - 1.82) / 0.90;
+          extend = Math.max(0.0, 1.0 - Math.pow(u, 1.75));
+          retractTaper = Math.min(1.0, 0.16 + u * 0.95);
+          flowVel = -5.8;
         }
 
         this.vortexFlowPhase += flowVel * dt;
-        this.vortexUniforms.uExtend.value = extend;
-        this.vortexUniforms.uRetractTaper.value = retractTaper;
-        this.vortexUniforms.uFlowPhase.value = this.vortexFlowPhase;
-        this.vortexUniforms.uMistAlpha.value = mistAlpha;
+        this.horizonUniforms.uVortexExtend.value = extend;
+        this.horizonUniforms.uRetractTaper.value = retractTaper;
+        this.horizonUniforms.uFlowPhase.value = this.vortexFlowPhase;
 
-        const showVortex = extend > 0.02;
-        this.vortexCoreMesh.visible = showVortex;
-        this.vortexMistMesh.visible = showVortex;
-
-        vortexEnergy = extend * mistAlpha;
+        vortexEnergy = extend;
         this.vortexTipLight.position.z = 0.8 + extend * 3.5;
-        this.vortexTipLight.intensity = 14.0 * vortexEnergy + this.flashUniforms.uIntensity.value * 7.5;
+        this.vortexTipLight.intensity = 13.5 * vortexEnergy + this.flashUniforms.uIntensity.value * 7.0;
 
-        // Animate glistening water droplets bursting around the shaft & sucking back in
-        this.sprayPoints.visible = showVortex;
+        // Water spray droplets bursting off the churning column and pulling back in
+        this.sprayPoints.visible = extend > 0.06;
         const pullingBack = t >= 1.72;
         for (let i = 0; i < this.sprayCount; i++) {
           const p = this.sprayParticles[i];
@@ -808,30 +701,29 @@ export class StargateVfx {
           } else {
             p.x = THREE.MathUtils.lerp(p.x, 0, Math.min(1, dt * 4.8));
             p.y = THREE.MathUtils.lerp(p.y, 0, Math.min(1, dt * 4.8));
-            p.z = Math.max(0, p.z - dt * 7.5);
+            p.z = Math.max(0, p.z - dt * 7.6);
           }
           this.sprayPositions[i * 3] = p.x;
           this.sprayPositions[i * 3 + 1] = p.y;
           this.sprayPositions[i * 3 + 2] = p.z;
         }
         this.sprayGeo.attributes.position.needsUpdate = true;
-        this.sprayMat.opacity = mistAlpha * 0.72;
-      } else if (t >= 2.70) {
-        if (this.vortexCoreMesh.visible) {
-          // Vortex just snapped completely back into the plane — trigger concentric puddle shockwave!
+        this.sprayMat.opacity = Math.min(1, extend * 1.6) * 0.68;
+      } else if (t >= 2.75) {
+        if (this.horizonUniforms.uVortexExtend.value > 0.001) {
           this.shockwaveTimer = 0;
         }
-        this.vortexCoreMesh.visible = false;
-        this.vortexMistMesh.visible = false;
+        this.horizonUniforms.uVortexExtend.value = 0;
+        this.horizonUniforms.uRetractTaper.value = 0;
         this.sprayPoints.visible = false;
         this.vortexTipLight.intensity = 0;
       }
 
       if (t >= 3.45) {
         this.kawooshActive = false;
+        this.horizonUniforms.uVortexExtend.value = 0;
+        this.horizonUniforms.uRetractTaper.value = 0;
         this.flashMesh.visible = false;
-        this.vortexCoreMesh.visible = false;
-        this.vortexMistMesh.visible = false;
         this.sprayPoints.visible = false;
         this.vortexTipLight.intensity = 0;
       }
