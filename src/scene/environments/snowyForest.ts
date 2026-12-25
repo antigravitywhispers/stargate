@@ -16,7 +16,7 @@ function mulberry32(seed: number): () => number {
 /** Smooth deterministic terrain elevation function with a flat clearing around Gate & DHD */
 export function sampleSnowTerrainHeight(x: number, z: number): number {
   const distGate = Math.hypot(x, z);
-  const distDhd = Math.hypot(x - 0.65, z - 7.1);
+  const distDhd = Math.hypot(x, z - 7.65);
   const clearDist = Math.min(distGate, distDhd);
 
   // Flat clearing within r < 7.5m, smooth blend outward
@@ -47,28 +47,28 @@ export class SnowyForestEnvironment implements SceneEnvironment {
   public readonly placement: EnvironmentPlacement = {
     gatePosition: [0, 0, 0],
     gateRotationY: 0,
-    dhdPosition: [0.65, 0, 7.1],
-    dhdRotationY: -0.09, // Slightly angled toward the Stargate center
+    dhdPosition: [0.0, 0, 7.65],
+    dhdRotationY: 0,
   };
 
   public readonly cameraPresets: readonly CameraPreset[] = [
     {
       id: 'dhd',
       label: '1 · DHD',
-      position: [1.02, 1.88, 8.85],
-      target: [0.22, 2.25, 2.2],
+      position: [0.0, 2.38, 10.65],
+      target: [0.0, 1.55, 4.2],
     },
     {
       id: 'front',
       label: '2 · Front',
-      position: [-3.4, 3.2, 12.6],
-      target: [0.0, 2.9, 0.8],
+      position: [-3.8, 3.25, 13.2],
+      target: [0.0, 2.85, 0.8],
     },
     {
       id: 'side',
       label: '3 · Vortex Side',
       position: [8.4, 3.1, 4.9],
-      target: [0.0, 2.95, 1.2],
+      target: [0.0, 2.95, 1.4],
     },
     {
       id: 'chevron',
@@ -80,7 +80,7 @@ export class SnowyForestEnvironment implements SceneEnvironment {
       id: 'aerial',
       label: '5 · Forest',
       position: [-14.5, 11.2, 18.5],
-      target: [0.2, 2.4, 2.5],
+      target: [0.0, 2.4, 2.6],
     },
   ];
 
@@ -110,13 +110,13 @@ export class SnowyForestEnvironment implements SceneEnvironment {
   }
 
   private buildLighting(): void {
-    // Cool crisp alpine twilight hemisphere light
-    const hemi = new THREE.HemisphereLight(0x88b4e6, 0x26384d, 0.92);
+    // Cool crisp alpine twilight hemisphere light + bright snow ground bounce
+    const hemi = new THREE.HemisphereLight(0xa3cbf5, 0x5c7592, 1.38);
     this.root.add(hemi);
 
     // Low silvery-blue winter moonlight casting clean dramatic shadows across the snow & gate
-    const moon = new THREE.DirectionalLight(0xcbe2ff, 1.55);
-    moon.position.set(-18, 24, 16);
+    const moon = new THREE.DirectionalLight(0xd9ecff, 2.15);
+    moon.position.set(-14, 22, 18);
     moon.castShadow = true;
     moon.shadow.mapSize.set(2048, 2048);
     moon.shadow.camera.near = 2;
@@ -130,9 +130,14 @@ export class SnowyForestEnvironment implements SceneEnvironment {
     this.moonLight = moon;
     this.root.add(moon);
 
-    // Subtle cool rim fill from behind the gate to separate silhouette against dark evergreens
-    const rim = new THREE.DirectionalLight(0x5d8fc4, 0.55);
-    rim.position.set(14, 10, -18);
+    // Subtle cool front-right snow-albedo bounce light so Stargate carvings & DHD console stay legible
+    const frontBounce = new THREE.DirectionalLight(0x9bc4ec, 0.82);
+    frontBounce.position.set(12, 8, 16);
+    this.root.add(frontBounce);
+
+    // Cool rim fill from behind the gate to separate silhouette against dark evergreens
+    const rim = new THREE.DirectionalLight(0x6da2da, 0.65);
+    rim.position.set(14, 11, -18);
     this.root.add(rim);
   }
 
@@ -187,13 +192,18 @@ export class SnowyForestEnvironment implements SceneEnvironment {
           col += vec3(0.65, 0.80, 1.0) * pow(moonDot, 18.0) * 0.22;
           col += vec3(0.95, 0.98, 1.0) * smoothstep(0.9985, 0.9996, moonDot) * 1.1;
 
-          // Crisp high-altitude stars
-          if (h > 0.12) {
-            vec2 starUv = floor(vec2(az * 95.0, asin(h) * 190.0));
-            float s = hash(starUv);
-            if (s > 0.992) {
+          // Crisp pinpoint high-altitude stars (radial distance within jittered grid cell)
+          if (h > 0.10) {
+            vec2 grid = vec2(az * 72.0, asin(h) * 144.0);
+            vec2 cell = floor(grid);
+            vec2 f = fract(grid);
+            float s = hash(cell);
+            if (s > 0.968) {
+              vec2 center = vec2(0.25 + 0.5 * hash(cell + 11.7), 0.25 + 0.5 * hash(cell + 37.3));
+              float d = length(f - center);
+              float star = smoothstep(0.11, 0.015, d);
               float twinkle = 0.65 + 0.35 * sin(uTime * 2.2 + s * 600.0);
-              col += vec3(0.82, 0.90, 1.0) * smoothstep(0.12, 0.35, h) * twinkle * 0.7;
+              col += vec3(0.86, 0.93, 1.0) * smoothstep(0.10, 0.32, h) * star * twinkle * 0.95;
             }
           }
 
@@ -227,7 +237,7 @@ export class SnowyForestEnvironment implements SceneEnvironment {
       pos.setY(i, y);
 
       // Subtle walked snow path between DHD and Gate steps
-      const onPath = Math.abs(x - 0.32) < 1.35 && z > 1.8 && z < 7.3;
+      const onPath = Math.abs(x) < 1.35 && z > 1.8 && z < 7.8;
       const shade = THREE.MathUtils.clamp((y + 1.0) / 8.0, 0, 1);
       tmp.copy(colShadowSnow).lerp(colSnow, 0.55 + shade * 0.45);
       if (onPath) tmp.lerp(colPath, 0.35);
@@ -303,7 +313,7 @@ export class SnowyForestEnvironment implements SceneEnvironment {
 
       // Keep clearings open around the Stargate, the DHD, and the main camera corridors
       if (Math.hypot(x, z) < 9.0) continue;
-      if (Math.hypot(x - 0.65, z - 7.1) < 5.2) continue;
+      if (Math.hypot(x, z - 7.65) < 5.4) continue;
       if (Math.abs(x) < 3.6 && z > -2 && z < 15.5) continue; // Keep front approach sightline open
       if (x > 2.5 && x < 11.5 && z > 1.0 && z < 8.5) continue; // Keep Side Vortex preset sightline clear
 
@@ -337,8 +347,8 @@ export class SnowyForestEnvironment implements SceneEnvironment {
       metalness: 0.02,
     });
     const foliageMat = new THREE.MeshStandardMaterial({
-      color: 0x1d3b32,
-      roughness: 0.88,
+      color: 0x2a5448,
+      roughness: 0.86,
       metalness: 0.02,
       flatShading: true,
     });
@@ -424,7 +434,7 @@ export class SnowyForestEnvironment implements SceneEnvironment {
       const dist = 6.6 + rng() * 14.5;
       const x = Math.sin(a) * dist;
       const z = Math.cos(a) * dist;
-      if (Math.hypot(x - 0.65, z - 7.1) < 2.6) continue;
+      if (Math.hypot(x, z - 7.65) < 2.8) continue;
       if (Math.abs(x) < 2.4 && z > 0 && z < 10.5) continue;
 
       const y = sampleSnowTerrainHeight(x, z);
@@ -527,7 +537,7 @@ export class SnowyForestEnvironment implements SceneEnvironment {
       this.skyUniforms.uGateGlow.value = gateEnergy;
     }
     if (this.moonLight) {
-      this.moonLight.intensity = 1.55 - gateEnergy * 0.15;
+      this.moonLight.intensity = 2.15 - gateEnergy * 0.18;
     }
   }
 

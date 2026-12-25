@@ -111,24 +111,24 @@ export class DhdModel {
     this.group.name = 'MilkyWayDHD';
 
     const housingMat = new THREE.MeshStandardMaterial({
-      color: 0x45474b,
+      color: 0x828994,
       map: textures.naquadahMap,
       bumpMap: textures.naquadahBump,
-      bumpScale: 0.02,
-      metalness: 0.56,
-      roughness: 0.58,
+      bumpScale: 0.022,
+      metalness: 0.50,
+      roughness: 0.48,
     });
 
     const darkRecessMat = new THREE.MeshStandardMaterial({
-      color: 0x202328,
-      metalness: 0.5,
-      roughness: 0.68,
+      color: 0x353b45,
+      metalness: 0.45,
+      roughness: 0.62,
     });
 
     const trimMat = new THREE.MeshStandardMaterial({
-      color: 0x62656b,
-      metalness: 0.66,
-      roughness: 0.44,
+      color: 0xa4aebc,
+      metalness: 0.62,
+      roughness: 0.38,
     });
 
     const snowMat = new THREE.MeshStandardMaterial({
@@ -307,9 +307,9 @@ export class DhdModel {
       map,
       emissive: new THREE.Color(0xff9c2a),
       emissiveMap,
-      emissiveIntensity: 0.12, // Faint warm readiness glow so keys read cleanly in twilight
-      roughness: 0.24,
-      metalness: 0.08,
+      emissiveIntensity: 0.36, // Subtle warm readiness glow so all 38 glyph keys read crisply in twilight
+      roughness: 0.22,
+      metalness: 0.06,
     });
 
     const mesh = new THREE.Mesh(geometry, material);
@@ -466,7 +466,7 @@ export class DhdModel {
       key.glowAnim = THREE.MathUtils.lerp(key.glowAnim, targetGlow, rate);
 
       key.mesh.position.y = key.baseY - key.pressAnim * 0.0055;
-      key.material.emissiveIntensity = 0.14 + key.glowAnim * 2.15;
+      key.material.emissiveIntensity = 0.36 + key.glowAnim * 2.25;
     }
 
     // Dome depression springs back smoothly

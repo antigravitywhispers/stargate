@@ -64,28 +64,28 @@ export class StargateModel {
     this.group.add(this.ringCenterGroup);
 
     const naquadahMat = new THREE.MeshStandardMaterial({
-      color: 0x626b78,
+      color: 0x9aa6b6,
       map: textures.naquadahMap,
       bumpMap: textures.naquadahBump,
-      bumpScale: 0.035,
-      metalness: 0.62,
-      roughness: 0.48,
+      bumpScale: 0.038,
+      metalness: 0.52,
+      roughness: 0.44,
     });
 
     const naquadahDarkMat = new THREE.MeshStandardMaterial({
-      color: 0x2c323b,
+      color: 0x5c6674,
       map: textures.naquadahMap,
       bumpMap: textures.naquadahBump,
-      bumpScale: 0.028,
-      metalness: 0.56,
-      roughness: 0.58,
+      bumpScale: 0.03,
+      metalness: 0.48,
+      roughness: 0.52,
     });
 
     const naquadahTrimMat = new THREE.MeshStandardMaterial({
-      color: 0x7b8594,
+      color: 0xb6c2d2,
       map: textures.naquadahMap,
-      metalness: 0.72,
-      roughness: 0.36,
+      metalness: 0.65,
+      roughness: 0.34,
     });
 
     this.buildOuterStationaryRing(naquadahMat, naquadahDarkMat, naquadahTrimMat);
@@ -400,10 +400,10 @@ export class StargateModel {
       lockingHead.add(clampCap);
 
       const crystalMat = new THREE.MeshStandardMaterial({
-        color: 0x451a07,
+        color: 0x6c290c,
         emissive: new THREE.Color(0xff5e00),
-        emissiveIntensity: 0.0,
-        roughness: 0.22,
+        emissiveIntensity: 0.06,
+        roughness: 0.24,
         metalness: 0.08,
       });
 
@@ -453,11 +453,11 @@ export class StargateModel {
    */
   private buildStonePedestalAndSteps(textures: ProceduralTextureSet): void {
     const stoneMat = new THREE.MeshStandardMaterial({
-      color: 0x6a727e,
+      color: 0x9aa4b2,
       map: textures.stoneMap,
       bumpMap: textures.stoneBump,
-      bumpScale: 0.04,
-      roughness: 0.86,
+      bumpScale: 0.045,
+      roughness: 0.84,
       metalness: 0.08,
     });
 
@@ -600,7 +600,7 @@ export class StargateModel {
     for (const ch of this.chevrons) {
       ch.emissiveLevel = THREE.MathUtils.lerp(ch.emissiveLevel, ch.targetEmissive, lerpRate);
       const effective = ch.emissiveLevel * pulseMultiplier;
-      ch.crystalMat.emissiveIntensity = effective * 2.8;
+      ch.crystalMat.emissiveIntensity = 0.06 + effective * 3.1;
       // Shift color hotter toward amber-gold at high intensity
       ch.crystalMat.emissive.setRGB(
         1.0,

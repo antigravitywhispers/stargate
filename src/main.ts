@@ -1,5 +1,6 @@
 import './styles.css';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CANONICAL_ADDRESSES, drawGlyph, GLYPH_BY_ID } from './data/glyphs';
 import { createProceduralTextures } from './scene/textures';
 import { StargateModel } from './scene/stargate';
@@ -62,10 +63,16 @@ function bootstrap(): void {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  // --- 2. SCENE, CAMERA & PROCEDURAL TEXTURES ---
+  // --- 2. SCENE, PROCEDURAL PMREM ENVIRONMENT, CAMERA & TEXTURES ---
   const scene = new THREE.Scene();
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = envTex;
+  scene.environmentIntensity = 0.52;
+  pmrem.dispose();
+
   const camera = new THREE.PerspectiveCamera(
-    52,
+    56,
     window.innerWidth / Math.max(1, window.innerHeight),
     0.1,
     220,
@@ -93,6 +100,7 @@ function bootstrap(): void {
   const dhd = new DhdModel(textures);
   dhd.group.position.set(...activeEnv.placement.dhdPosition);
   dhd.group.rotation.y = activeEnv.placement.dhdRotationY;
+  dhd.group.scale.setScalar(1.08);
   scene.add(dhd.group);
 
   // --- 5. PROCEDURAL WEB AUDIO ENGINE ---
