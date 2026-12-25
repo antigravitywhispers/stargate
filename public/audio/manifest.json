@@ -113,6 +113,11 @@
     "santa_jaffa_kree": {
       "file": "santa_jaffa_kree.mp3",
       "source": "Neural TTS + Goa'uld System Lord dual-voice DSP (Goa'uld Santa Easter egg deep 'JAFFA, KREE!')"
+    },
+    "ring_transporter": {
+      "file": "ring_transporter.mp3",
+      "durationSec": 5.94,
+      "source": "Zedge (SG-1 Ring Transporter activation, flash, and ring drop)"
     }
   }
 }

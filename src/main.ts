@@ -301,6 +301,7 @@ function bootstrap(): void {
     playCatMeow: () => audio.playCatMeow(),
     playSantaHoHoHo: () => audio.playSantaHoHoHo(),
     playGoauldJaffaKree: () => audio.playGoauldJaffaKree(),
+    playRingTransporter: () => audio.playRingTransporter(),
     getCameraPosition: () => camera.position,
     sampleGroundHeight: (x, z) => activeEnv.sampleGroundHeight(x, z),
   });
@@ -535,6 +536,9 @@ function bootstrap(): void {
     } else if (e.code === 'KeyV') {
       audio.unlock();
       easterEggs.trigger();
+    } else if (e.code === 'KeyJ') {
+      audio.unlock();
+      easterEggs.trigger('goauld-santa');
     } else if (e.code === 'Escape') dialController.abortOrClose();
     else if (e.code === 'KeyM') {
       const muted = audio.toggleMute();

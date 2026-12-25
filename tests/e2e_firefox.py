@@ -312,8 +312,14 @@ def main() -> int:
             f"[PASS] First activation max rAF delta={max_delta:.1f}ms across {len(deltas)} frames "
             f"(saw_cascade={saw_cascade}, zero shader-compile stall)"
         )
-        client.execute_js("window.__stargateApp.closeOrAbort(); window.__stargateApp.setSpeedMultiplier(1.0);")
-        time.sleep(0.25)
+        client.execute_js("window.__stargateApp.setSpeedMultiplier(8.0); window.__stargateApp.closeOrAbort();")
+        deadline = time.time() + 5.0
+        while time.time() < deadline:
+            if client.execute_js("return window.__stargateApp.getState().phase;") == "IDLE":
+                break
+            time.sleep(0.05)
+        client.execute_js("window.__stargateApp.setSpeedMultiplier(1.0);")
+        time.sleep(0.15)
 
         # 2. Real mouse-click raycast test on 3D DHD keys + central ruby dome!
         # Speed up animation slightly during automated test so full 7-chevron dial finishes promptly
@@ -543,13 +549,21 @@ def main() -> int:
                 if client.execute_js("return window.__stargateApp.getState().phase;") == "ACTIVE":
                     break
                 time.sleep(0.08)
-            # Let visitor walk straight out of the Event Horizon onto the Stargate pad & pause (u ~ 0.32)
+            # Let visitor walk straight out of the Event Horizon onto the Stargate pad & pause
             client.execute_js("window.__stargateApp.setSpeedMultiplier(3.0);")
             time.sleep(1.18)
             ep = SHOT_DIR / shot_name
             client.screenshot(ep)
             me, se = assert_non_blank_screenshot(ep)
             print(f"[PASS] {shot_name} ({kind} Easter egg paused on Stargate pad) rendered (mean={me:.1f}, std={se:.1f})")
+            if kind == "cat":
+                # Also advance cat to the Ring Transporter pad & capture the 5 rising golden Transport Rings!
+                client.execute_js("window.__stargateApp.setSpeedMultiplier(6.0);")
+                time.sleep(1.30)
+                ep_rings = SHOT_DIR / "13b_easter_egg_cat_rings.png"
+                client.screenshot(ep_rings)
+                mr, sr = assert_non_blank_screenshot(ep_rings)
+                print(f"[PASS] 13b_easter_egg_cat_rings.png (Cat inside active Ring Transporter) rendered (mean={mr:.1f}, std={sr:.1f})")
             client.execute_js("window.__stargateApp.setSpeedMultiplier(1.0);")
             client.execute_js("window.__stargateApp.closeOrAbort();")
             time.sleep(0.25)

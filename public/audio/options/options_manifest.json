@@ -181,5 +181,387 @@
       "duration_s": 1.6,
       "spectral_gate_passed": false
     }
+  },
+  {
+    "category": "chevron",
+    "id": "chevron_mi_stargate_atlantis_chevron_starga",
+    "tool": "MyInstants",
+    "label": "MyInstants \u2014 Stargate Atlantis Chevron",
+    "file": "options/crawled/chevron_mi_stargate_atlantis_chevron_starga.mp3",
+    "sourceUrl": "https://www.myinstants.com/en/search/?name=stargate",
+    "metrics": {
+      "duration_s": 0.89,
+      "size_kb": 24.9
+    }
+  },
+  {
+    "category": "chevron",
+    "id": "chevron_zedge_chevron_f70398",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Chevron",
+    "file": "options/crawled/chevron_zedge_chevron_f70398.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/f703983c-e564-4154-8f97-c972c8646076",
+    "metrics": {
+      "duration_s": 1.66,
+      "size_kb": 27.6
+    }
+  },
+  {
+    "category": "chevron",
+    "id": "chevron_zedge_chevron_7_f3fc3e",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Chevron 7",
+    "file": "options/crawled/chevron_zedge_chevron_7_f3fc3e.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/f3fc3eb8-6260-3b1b-8e49-a5421dc9d76c",
+    "metrics": {
+      "duration_s": 7.52,
+      "size_kb": 118.8
+    }
+  },
+  {
+    "category": "chevron",
+    "id": "chevron_zedge_chevron_lock_c942b7",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 chevron lock",
+    "file": "options/crawled/chevron_zedge_chevron_lock_c942b7.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/c942b79c-9d33-426d-bdc3-ba358c551373",
+    "metrics": {
+      "duration_s": 2.98,
+      "size_kb": 47.9
+    }
+  },
+  {
+    "category": "chevron",
+    "id": "chevron_zedge_dial_8b8f31",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Dial",
+    "file": "options/crawled/chevron_zedge_dial_8b8f31.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/8b8f31d3-5bd5-4880-89be-0225437ed524",
+    "metrics": {
+      "duration_s": 0.81,
+      "size_kb": 13.5
+    }
+  },
+  {
+    "category": "chevron",
+    "id": "chevron_zedge_dialing_tone_4061d7",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Dialing-tone",
+    "file": "options/crawled/chevron_zedge_dialing_tone_4061d7.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/4061d797-0e90-39d4-bbd0-bb9a65eb0c60",
+    "metrics": {
+      "duration_s": 4.44,
+      "size_kb": 70.6
+    }
+  },
+  {
+    "category": "chevron",
+    "id": "chevron_zedge_sga_dialing_81c6f5",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Sga Dialing",
+    "file": "options/crawled/chevron_zedge_sga_dialing_81c6f5.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/81c6f5ad-bf4e-3edb-be30-2f5a727e2197",
+    "metrics": {
+      "duration_s": 2.93,
+      "size_kb": 46.9
+    }
+  },
+  {
+    "category": "kawoosh",
+    "id": "kawoosh_mi_stargate_star",
+    "tool": "MyInstants",
+    "label": "MyInstants \u2014 Stargate",
+    "file": "options/crawled/kawoosh_mi_stargate_star.mp3",
+    "sourceUrl": "https://www.myinstants.com/en/search/?name=stargate",
+    "metrics": {
+      "duration_s": 3.97,
+      "size_kb": 62.7
+    }
+  },
+  {
+    "category": "kawoosh",
+    "id": "kawoosh_mi_stargate_activates_starga",
+    "tool": "MyInstants",
+    "label": "MyInstants \u2014 Stargate Activates",
+    "file": "options/crawled/kawoosh_mi_stargate_activates_starga.mp3",
+    "sourceUrl": "https://www.myinstants.com/en/search/?name=stargate",
+    "metrics": {
+      "duration_s": 7.71,
+      "size_kb": 121.5
+    }
+  },
+  {
+    "category": "kawoosh",
+    "id": "kawoosh_zedge_gate_1_cc0f56",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Gate 1",
+    "file": "options/crawled/kawoosh_zedge_gate_1_cc0f56.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/cc0f56d1-6cca-3013-b51c-ce71c6142f92",
+    "metrics": {
+      "duration_s": 2.74,
+      "size_kb": 44.1
+    }
+  },
+  {
+    "category": "kawoosh",
+    "id": "kawoosh_zedge_gate_opening_475f78",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Gate Opening",
+    "file": "options/crawled/kawoosh_zedge_gate_opening_475f78.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/475f789d-9721-3bc4-9ca7-638ae243de07",
+    "metrics": {
+      "duration_s": 7.18,
+      "size_kb": 113.5
+    }
+  },
+  {
+    "category": "kawoosh",
+    "id": "kawoosh_zedge_sg_kawoosh_cb1a23",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Sg Kawoosh",
+    "file": "options/crawled/kawoosh_zedge_sg_kawoosh_cb1a23.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/cb1a2364-b3a4-369a-9f18-eae3eab4e3c8",
+    "metrics": {
+      "duration_s": 4.83,
+      "size_kb": 76.7
+    }
+  },
+  {
+    "category": "kawoosh",
+    "id": "kawoosh_zedge_sgu_gate_activation_9225e6",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 SGU Gate Activation",
+    "file": "options/crawled/kawoosh_zedge_sgu_gate_activation_9225e6.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/9225e60f-8eee-3ac1-bcd3-2be0b60d115a",
+    "metrics": {
+      "duration_s": 1.57,
+      "size_kb": 25.5
+    }
+  },
+  {
+    "category": "kawoosh",
+    "id": "kawoosh_zedge_stargate_6cfe47",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Stargate",
+    "file": "options/crawled/kawoosh_zedge_stargate_6cfe47.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/6cfe4757-29f6-4a5e-ba58-ce9283cc3eae",
+    "metrics": {
+      "duration_s": 3.11,
+      "size_kb": 49.5
+    }
+  },
+  {
+    "category": "kawoosh",
+    "id": "kawoosh_zedge_stargate_open_43789a",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Stargate Open",
+    "file": "options/crawled/kawoosh_zedge_stargate_open_43789a.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/43789a58-3a19-3766-bfbb-3771ace6170f",
+    "metrics": {
+      "duration_s": 4.62,
+      "size_kb": 73.5
+    }
+  },
+  {
+    "category": "kawoosh",
+    "id": "kawoosh_zedge_stargate_sg1_af22d1",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Stargate SG1",
+    "file": "options/crawled/kawoosh_zedge_stargate_sg1_af22d1.mp3",
+    "sourceUrl": "https://www.zedge.net/ringtones/af22d173-50c8-4db6-969a-f864747d2553",
+    "metrics": {
+      "duration_s": 22.36,
+      "size_kb": 350.3
+    }
+  },
+  {
+    "category": "kawoosh",
+    "id": "kawoosh_zedge_stargate_sg1_sms_a278d6",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Stargate Sg1 Sms",
+    "file": "options/crawled/kawoosh_zedge_stargate_sg1_sms_a278d6.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/a278d6e8-c2e3-30ef-9779-6ddd7d043751",
+    "metrics": {
+      "duration_s": 8.18,
+      "size_kb": 129.0
+    }
+  },
+  {
+    "category": "gate_close",
+    "id": "gate_close_mi_stargate_closes_starga",
+    "tool": "MyInstants",
+    "label": "MyInstants \u2014 Stargate Closes",
+    "file": "options/crawled/gate_close_mi_stargate_closes_starga.mp3",
+    "sourceUrl": "https://www.myinstants.com/en/search/?name=stargate",
+    "metrics": {
+      "duration_s": 2.63,
+      "size_kb": 45.9
+    }
+  },
+  {
+    "category": "gate_close",
+    "id": "gate_close_mi_stargate_deactivation_spellg",
+    "tool": "MyInstants",
+    "label": "MyInstants \u2014 Stargate Deactivation",
+    "file": "options/crawled/gate_close_mi_stargate_deactivation_spellg.mp3",
+    "sourceUrl": "https://www.myinstants.com/en/search/?name=stargate",
+    "metrics": {
+      "duration_s": 2.94,
+      "size_kb": 46.8
+    }
+  },
+  {
+    "category": "gate_close",
+    "id": "gate_close_zedge_sga_cancel_362114",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Sga Cancel",
+    "file": "options/crawled/gate_close_zedge_sga_cancel_362114.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/3621140b-8a59-39fd-8d7c-9255afa71210",
+    "metrics": {
+      "duration_s": 0.29,
+      "size_kb": 5.7
+    }
+  },
+  {
+    "category": "incoming",
+    "id": "incoming_zedge_incoming_worm_hole_515ee2",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Incoming worm Hole",
+    "file": "options/crawled/incoming_zedge_incoming_worm_hole_515ee2.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/515ee2e0-03ad-381d-815d-776556a90f11",
+    "metrics": {
+      "duration_s": 4.53,
+      "size_kb": 71.6
+    }
+  },
+  {
+    "category": "incoming",
+    "id": "incoming_zedge_incoming_worm_hole_008bb5",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Incoming Worm Hole",
+    "file": "options/crawled/incoming_zedge_incoming_worm_hole_008bb5.mp3",
+    "sourceUrl": "https://www.zedge.net/ringtones/008bb50c-d2a1-3a90-8792-ebf7bdd8bcf5",
+    "metrics": {
+      "duration_s": 26.51,
+      "size_kb": 415.5
+    }
+  },
+  {
+    "category": "incoming",
+    "id": "incoming_zedge_off_world_activation_c70fa4",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Off World Activation",
+    "file": "options/crawled/incoming_zedge_off_world_activation_c70fa4.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/c70fa48b-1cb2-3639-beda-785b863c4ce6",
+    "metrics": {
+      "duration_s": 2.87,
+      "size_kb": 46.1
+    }
+  },
+  {
+    "category": "incoming",
+    "id": "incoming_zedge_off_world_activation_3f1117",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Off World Activation",
+    "file": "options/crawled/incoming_zedge_off_world_activation_3f1117.mp3",
+    "sourceUrl": "https://www.zedge.net/ringtones/3f111792-7567-3ca2-b454-e796414f6872",
+    "metrics": {
+      "duration_s": 23.67,
+      "size_kb": 371.0
+    }
+  },
+  {
+    "category": "incoming",
+    "id": "incoming_zedge_offworld_activation_84514f",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 offworld activation",
+    "file": "options/crawled/incoming_zedge_offworld_activation_84514f.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/84514f3d-3aa5-324b-a3fe-284071c2e3d9",
+    "metrics": {
+      "duration_s": 7.61,
+      "size_kb": 119.6
+    }
+  },
+  {
+    "category": "incoming",
+    "id": "incoming_zedge_offworld_activation_189fcc",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Offworld Activation",
+    "file": "options/crawled/incoming_zedge_offworld_activation_189fcc.mp3",
+    "sourceUrl": "https://www.zedge.net/ringtones/189fcceb-1c60-3438-8a21-93506b909e4a",
+    "metrics": {
+      "duration_s": 11.02,
+      "size_kb": 173.5
+    }
+  },
+  {
+    "category": "incoming",
+    "id": "incoming_zedge_stargate_alarm_1d55dd",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Stargate Alarm",
+    "file": "options/crawled/incoming_zedge_stargate_alarm_1d55dd.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/1d55ddc5-49b5-374f-8b96-673b6112c61b",
+    "metrics": {
+      "duration_s": 5.09,
+      "size_kb": 80.8
+    }
+  },
+  {
+    "category": "incoming",
+    "id": "incoming_zedge_stargate_chevron_incom_e7cf17",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Stargate Chevron Incom",
+    "file": "options/crawled/incoming_zedge_stargate_chevron_incom_e7cf17.mp3",
+    "sourceUrl": "https://www.zedge.net/notification-sounds/e7cf17c2-ddd2-406d-abdd-541168c45b6a",
+    "metrics": {
+      "duration_s": 0.68,
+      "size_kb": 11.5
+    }
+  },
+  {
+    "category": "iris",
+    "id": "iris_mi_stargate_iris_closes_starga",
+    "tool": "MyInstants",
+    "label": "MyInstants \u2014 Stargate Iris Closes",
+    "file": "options/crawled/iris_mi_stargate_iris_closes_starga.mp3",
+    "sourceUrl": "https://www.myinstants.com/en/search/?name=stargate",
+    "metrics": {
+      "duration_s": 5.22,
+      "size_kb": 86.3
+    }
+  },
+  {
+    "category": "iris",
+    "id": "iris_mi_stargate_iris_opens_starga",
+    "tool": "MyInstants",
+    "label": "MyInstants \u2014 Stargate Iris Opens",
+    "file": "options/crawled/iris_mi_stargate_iris_opens_starga.mp3",
+    "sourceUrl": "https://www.myinstants.com/en/search/?name=stargate",
+    "metrics": {
+      "duration_s": 3.6,
+      "size_kb": 60.6
+    }
+  },
+  {
+    "category": "ring_transporter",
+    "id": "ring_zedge_ring_transporter_3ccfa5",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Ring transporter (SG-1 5.94s)",
+    "file": "options/crawled/ring_zedge_ring_transporter_3ccfa5.mp3",
+    "metrics": {
+      "duration_s": 5.94,
+      "size_kb": 94.0
+    }
+  },
+  {
+    "category": "ring_transporter",
+    "id": "ring_zedge_rings_da3dd6",
+    "tool": "Zedge",
+    "label": "Zedge \u2014 Rings (SG-1 7.34s)",
+    "file": "options/crawled/ring_zedge_rings_da3dd6.mp3",
+    "metrics": {
+      "duration_s": 7.34,
+      "size_kb": 115.0
+    }
   }
 ]

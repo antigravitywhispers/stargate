@@ -1,7 +1,8 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { STARGATE_DEPTH } from '../src/scene/stargate';
 import { IRIS_MAX_FRONT_Z, IRIS_MIN_BACK_Z, IRIS_Z } from '../src/scene/iris';
-import { computeEasterEggWalkPosition } from '../src/scene/easterEggs';
+import { computeEasterEggWalkPosition, createTaperedCurvedHatGeometry } from '../src/scene/easterEggs';
 import { createEnvironments } from '../src/scene/environments';
 import stargateSrc from '../src/scene/stargate.ts?raw';
 import vfxSrc from '../src/scene/vfx.ts?raw';
@@ -67,32 +68,90 @@ describe('3D material & geometry invariants', () => {
     const snowEnv = envs.find((e) => e.id === 'snowy-forest')!;
     const bunkerEnv = envs.find((e) => e.id === 'sgc-bunker')!;
 
-    for (const exitSide of [-1, 1]) {
-      for (let step = 0; step <= 100; step++) {
-        const u = step / 100;
+    for (const kind of ['cat', 'santa', 'goauld-santa'] as const) {
+      for (const exitSide of [-1, 1]) {
+        for (let step = 0; step <= 100; step++) {
+          const u = step / 100;
 
-        // 1) Off-world circular stone dais (top y = 0.54 for r <= 3.88) & stone threshold (top y = 0.62 for |x|<1.95, z in [-0.85, 1.12])
-        const pOff = computeEasterEggWalkPosition(u, false, exitSide, (x, z) => snowEnv.sampleGroundHeight(x, z));
-        const gOff = snowEnv.sampleGroundHeight(pOff.x, pOff.z);
-        expect(pOff.y).toBeGreaterThanOrEqual(gOff - 1e-4);
-        const rOff = Math.hypot(pOff.x, pOff.z);
-        if (Math.abs(pOff.x) < 1.95 && pOff.z >= -0.85 && pOff.z <= 1.12) {
-          expect(pOff.y).toBeGreaterThanOrEqual(0.62);
-        } else if (rOff <= 3.88) {
-          expect(pOff.y).toBeGreaterThanOrEqual(0.54);
-        }
+          // 1) Off-world circular stone dais (top y = 0.54 for r <= 3.88) & stone threshold (top y = 0.62 for |x|<1.95, z in [-0.85, 1.12])
+          const pOff = computeEasterEggWalkPosition(
+            u,
+            false,
+            exitSide,
+            (x, z) => snowEnv.sampleGroundHeight(x, z),
+            kind,
+          );
+          const gOff = snowEnv.sampleGroundHeight(pOff.x, pOff.z);
+          expect(pOff.y).toBeGreaterThanOrEqual(gOff - 1e-4);
+          const rOff = Math.hypot(pOff.x, pOff.z);
+          if (Math.abs(pOff.x) < 1.95 && pOff.z >= -0.85 && pOff.z <= 1.12) {
+            expect(pOff.y).toBeGreaterThanOrEqual(0.62);
+          } else if (rOff <= 3.88) {
+            expect(pOff.y).toBeGreaterThanOrEqual(0.54);
+          }
 
-        // 2) SGC Bunker threshold deck (top y = 0.70 for z <= 0.95) & sloping steel embarkation ramp (z in [0.95, 5.65])
-        const pSgc = computeEasterEggWalkPosition(u, true, exitSide, (x, z) => bunkerEnv.sampleGroundHeight(x, z));
-        const gSgc = bunkerEnv.sampleGroundHeight(pSgc.x, pSgc.z);
-        expect(pSgc.y).toBeGreaterThanOrEqual(gSgc - 1e-4);
-        if (Math.abs(pSgc.x) < 1.35 && pSgc.z >= -1.2 && pSgc.z <= 5.65) {
-          const expectedRampTop =
-            pSgc.z <= 0.95 ? 0.695 : 0.70 + (0.04 - 0.70) * Math.min(1, Math.max(0, (pSgc.z - 0.95) / 4.7));
-          expect(pSgc.y).toBeGreaterThanOrEqual(expectedRampTop - 0.01);
+          // 2) SGC Bunker threshold deck (top y = 0.70 for z <= 0.95) & sloping steel embarkation ramp (z in [0.95, 5.65])
+          const pSgc = computeEasterEggWalkPosition(
+            u,
+            true,
+            exitSide,
+            (x, z) => bunkerEnv.sampleGroundHeight(x, z),
+            kind,
+          );
+          const gSgc = bunkerEnv.sampleGroundHeight(pSgc.x, pSgc.z);
+          expect(pSgc.y).toBeGreaterThanOrEqual(gSgc - 1e-4);
+          if (Math.abs(pSgc.x) < 1.35 && pSgc.z >= -1.2 && pSgc.z <= 5.65) {
+            const expectedRampTop =
+              pSgc.z <= 0.95 ? 0.695 : 0.70 + (0.04 - 0.70) * Math.min(1, Math.max(0, (pSgc.z - 0.95) / 4.7));
+            expect(pSgc.y).toBeGreaterThanOrEqual(expectedRampTop - 0.01);
+          }
         }
       }
     }
+  });
+
+  // Verifies custom procedurally lofted meshes (e.g. tapered Santa/Cat hat tubes) have outward-facing
+  // triangle winding so front faces are never backface-culled into appearing half-transparent!
+  it('ensures custom lofted hat meshes have strictly outward-facing triangle winding', () => {
+    const pts = [
+      new THREE.Vector3(0.0, 0.0, 0.0),
+      new THREE.Vector3(0.02, 0.17, -0.02),
+      new THREE.Vector3(0.09, 0.34, -0.06),
+      new THREE.Vector3(0.21, 0.41, -0.13),
+      new THREE.Vector3(0.30, 0.33, -0.19),
+    ];
+    const tubularSegs = 24;
+    const radialSegs = 18;
+    const geo = createTaperedCurvedHatGeometry(pts, 0.215, 0.032, tubularSegs, radialSegs);
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const pos = geo.attributes.position;
+    const idx = geo.index!;
+    let outwardCount = 0;
+    const triCount = idx.count / 3;
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const centroid = new THREE.Vector3();
+    const ab = new THREE.Vector3();
+    const ac = new THREE.Vector3();
+    const normal = new THREE.Vector3();
+
+    for (let t = 0; t < triCount; t++) {
+      a.fromBufferAttribute(pos, idx.getX(t * 3));
+      b.fromBufferAttribute(pos, idx.getX(t * 3 + 1));
+      c.fromBufferAttribute(pos, idx.getX(t * 3 + 2));
+      centroid.copy(a).add(b).add(c).multiplyScalar(1 / 3);
+      ab.subVectors(b, a);
+      ac.subVectors(c, a);
+      normal.crossVectors(ab, ac).normalize();
+
+      const ringIdx = Math.floor(t / (radialSegs * 2));
+      const ringCenter = curve.getPointAt((ringIdx + 0.5) / tubularSegs);
+      const outward = centroid.clone().sub(ringCenter).normalize();
+      if (normal.dot(outward) > 0) outwardCount++;
+    }
+    expect(outwardCount).toBe(triCount);
+    geo.dispose();
   });
 
   // Verifies all swappable planetary worlds expose 5 camera presets and keep the gate/DHD sanctuary flat.

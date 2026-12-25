@@ -27,7 +27,8 @@ type ClipId =
   | 'cat_meow_deep'
   | 'cat_meow_random'
   | 'santa_hohoho'
-  | 'santa_jaffa_kree';
+  | 'santa_jaffa_kree'
+  | 'ring_transporter';
 
 const CAT_MEOW_CLIPS: readonly ClipId[] = [
   'cat_meow',
@@ -58,6 +59,7 @@ const CLIP_FILES: Readonly<Record<ClipId, string>> = {
   cat_meow_random: './audio/cat_meow_random.mp3',
   santa_hohoho: './audio/santa_hohoho.mp3',
   santa_jaffa_kree: './audio/santa_jaffa_kree.mp3',
+  ring_transporter: './audio/ring_transporter.mp3',
 };
 
 interface ActiveLoop {
@@ -365,6 +367,13 @@ export class StargateAudioEngine {
     this.unlock();
     if (!this.playBufferOneShot('santa_jaffa_kree', 1.0, 1.0)) {
       this.playFallbackTone(95, 0.75, 0.22);
+    }
+  }
+
+  public playRingTransporter(): void {
+    this.unlock();
+    if (!this.playBufferOneShot('ring_transporter', 0.96, 1.0)) {
+      this.playFallbackTone(160, 1.4, 0.2);
     }
   }
 }
