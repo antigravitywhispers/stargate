@@ -36,6 +36,17 @@ SR = 48000
 TARGET_PEAK = 10.0 ** (-1.0 / 20.0)
 
 
+def spectral_tonality_metrics(data: np.ndarray) -> Dict[str, float]:
+    """Computes spectral flatness and tonal peak ratio to flag musical leaks in atonal foley."""
+    mono = np.mean(data, axis=1) if data.ndim == 2 else data
+    freqs, psd = signal.welch(mono, fs=SR, nperseg=4096)
+    band = (freqs >= 80.0) & (freqs <= 6000.0)
+    p = np.maximum(psd[band], 1e-18)
+    flatness = float(np.exp(np.mean(np.log(p))) / np.mean(p))
+    peak_ratio = float(np.max(p) / (np.median(p) + 1e-18))
+    return {"spectral_flatness": round(flatness, 4), "tonal_peak_ratio": round(peak_ratio, 2)}
+
+
 def resample_48k_stereo(data: np.ndarray, sr: int) -> np.ndarray:
     if data.ndim == 1:
         data = np.stack([data, data], axis=-1)
@@ -322,8 +333,16 @@ def main() -> None:
             data, sr = sf.read(res.audios[0]["path"], dtype="float32")
             if np.isnan(data).any() or float(np.max(np.abs(data))) < 1e-4:
                 continue
-            raw_beds[key] = resample_48k_stereo(data, sr)
-            logger.info(f"  -> {key} rendered in {time.time() - t0:.1f}s (seed={seed_try})")
+            bed = resample_48k_stereo(data, sr)
+            metrics = spectral_tonality_metrics(bed)
+            # Flag & retry if a music-pretrained model leaked sustained musical chords/tones
+            if metrics["spectral_flatness"] < 0.015 and metrics["tonal_peak_ratio"] > 600.0:
+                logger.warning(
+                    f"  -> {key} seed={seed_try} flagged for possible musical leak ({metrics}); retrying..."
+                )
+                continue
+            raw_beds[key] = bed
+            logger.info(f"  -> {key} rendered in {time.time() - t0:.1f}s (seed={seed_try}, {metrics})")
             break
         if key not in raw_beds:
             raise RuntimeError(f"Failed generating {key}")
