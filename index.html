@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Stargate SG-1 — Interactive 3D Milky Way Gate &amp; DHD</title>
+    <meta
+      name="description"
+      content="Interactive 3D Milky Way Stargate and Dial Home Device (DHD) in a snowy alpine forest with real-time WebGL shaders and procedural audio."
+    />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='26' fill='none' stroke='%23ff7a18' stroke-width='6'/><circle cx='32' cy='32' r='16' fill='%231ea7ff' opacity='0.85'/></svg>" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene-canvas" aria-label="Interactive 3D Stargate SG-1 Scene"></canvas>
+
+      <!-- Top-Left: Status & 7-Chevron Address Readout -->
+      <header class="hud-panel hud-top-left" aria-live="polite">
+        <div class="hud-brand-row">
+          <div class="hud-title-group">
+            <h1>STARGATE SG-1</h1>
+            <span id="scene-badge" class="hud-scene-badge">Snowy Forest</span>
+          </div>
+          <span id="gate-status-badge" class="status-badge status-idle">IDLE</span>
+        </div>
+
+        <div id="chevron-slots" class="chevron-slots" aria-label="Dialed glyph address">
+          <!-- Populated dynamically with 7 slots -->
+        </div>
+
+        <div id="status-message" class="status-message">
+          Click 6 glyphs on the Dial Home Device (DHD), then press the red center crystal.
+        </div>
+      </header>
+
+      <!-- Top-Right: Quick-Dial, Controls, Audio & Shutdown -->
+      <aside class="hud-panel hud-top-right">
+        <div class="hud-actions-row">
+          <label class="select-wrap" for="preset-select">
+            <span class="sr-only">Quick-Dial Destination</span>
+            <select id="preset-select" title="Quick-Dial a canonical Stargate SG-1 address">
+              <option value="">Quick-Dial Address…</option>
+            </select>
+          </label>
+
+          <button id="btn-dial-preset" class="hud-btn hud-btn-accent" type="button" title="Dial selected address">
+            Dial
+          </button>
+
+          <button id="btn-shutdown" class="hud-btn hud-btn-danger" type="button" disabled title="Shut down wormhole or abort dial">
+            Close
+          </button>
+
+          <button id="btn-mute" class="hud-btn hud-btn-icon" type="button" aria-pressed="false" title="Toggle sound effects">
+            <span id="mute-icon">🔊</span>
+          </button>
+
+          <button id="btn-help" class="hud-btn hud-btn-icon" type="button" aria-expanded="false" title="Controls &amp; help">
+            ?
+          </button>
+        </div>
+
+        <div id="help-drawer" class="help-drawer" hidden>
+          <div class="help-grid">
+            <div><strong>Dialing:</strong> Click 6 amber keys on the 3D DHD, then press the central ruby dome (or pick a Quick-Dial planet).</div>
+            <div><strong>Camera:</strong> Drag to orbit · Right-drag to pan · Scroll to zoom · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows to move · <kbd>Q</kbd>/<kbd>E</kbd> down/up.</div>
+            <div><strong>Shortcuts:</strong> <kbd>1</kbd>–<kbd>5</kbd> Camera views · <kbd>Esc</kbd> Abort/Shutdown · <kbd>M</kbd> Mute audio.</div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Bottom-Center: Hover Glyph Tooltip & Camera Presets -->
+      <footer class="hud-bottom-bar">
+        <div id="hover-readout" class="hover-readout" aria-live="polite" hidden>
+          <canvas id="hover-glyph-canvas" width="32" height="32"></canvas>
+          <span id="hover-glyph-label"></span>
+        </div>
+
+        <nav class="camera-presets" aria-label="Camera viewpoints">
+          <button class="cam-btn is-active" data-preset="dhd" type="button" aria-pressed="true">1 · DHD</button>
+          <button class="cam-btn" data-preset="front" type="button" aria-pressed="false">2 · Front</button>
+          <button class="cam-btn" data-preset="side" type="button" aria-pressed="false">3 · Vortex Side</button>
+          <button class="cam-btn" data-preset="chevron" type="button" aria-pressed="false">4 · Chevron 7</button>
+          <button class="cam-btn" data-preset="aerial" type="button" aria-pressed="false">5 · Forest</button>
+        </nav>
+      </footer>
+
+      <!-- Fallback WebGL error banner (hidden unless WebGL fails) -->
+      <div id="webgl-error" class="webgl-error" hidden>
+        <h2>WebGL Rendering Unavailable</h2>
+        <p id="webgl-error-text">Your browser could not initialize a 3D WebGL context.</p>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
