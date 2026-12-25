@@ -4,6 +4,8 @@ dist/
 .cloudflare/
 .DS_Store
 *.log
+__pycache__/
+*.pyc
 .env
 .env.*
 research/references/acestep_work/
