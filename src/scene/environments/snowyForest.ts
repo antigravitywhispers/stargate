@@ -55,8 +55,8 @@ export class SnowyForestEnvironment implements SceneEnvironment {
     {
       id: 'dhd',
       label: '1 · DHD',
-      position: [0.0, 2.38, 10.65],
-      target: [0.0, 1.55, 4.2],
+      position: [0.0, 2.42, 11.15],
+      target: [0.0, 1.82, 4.0],
     },
     {
       id: 'front',

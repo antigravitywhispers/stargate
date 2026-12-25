@@ -402,10 +402,10 @@ export class StargateVfx {
 
             vec2 dirXY = position.xy;
             // Bell / mushroom-cap radial profile matching GVFX 120fps water-cannon plume:
-            // Starts seated in aperture, pinches slightly at collar, flares into billowing turbulent mushroom crest, closes smoothly at apex
-            float collarPinch = mix(1.0, 0.56, smoothstep(0.0, 0.24, v));
-            float bellFlare = 0.56 + 0.50 * sin(clamp((v - 0.14) / 0.72, 0.0, 1.0) * 3.14159);
-            float baseProfile = mix(collarPinch, bellFlare, smoothstep(0.15, 0.42, v));
+            // Flows solidly out of the aperture collar and balloons into a turbulent frothy crest
+            float collarPinch = mix(0.96, 0.70, smoothstep(0.0, 0.28, v));
+            float bellFlare = 0.70 + 0.42 * sin(clamp((v - 0.10) / 0.78, 0.0, 1.0) * 3.14159);
+            float baseProfile = mix(collarPinch, bellFlare, smoothstep(0.14, 0.42, v));
             // Smooth rounded front cap closure at v -> 1
             float capClose = sqrt(max(0.0, 1.0 - pow(clamp((v - 0.76) / 0.24, 0.0, 1.0), 2.0)));
             float r = uApertureR * baseProfile * capClose * uLayerScale;

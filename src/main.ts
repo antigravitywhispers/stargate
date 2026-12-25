@@ -229,6 +229,10 @@ function bootstrap(): void {
     canvas,
     activeEnv.cameraPresets,
     (activeId) => {
+      // Clear stale hover readout when switching viewpoints
+      dhd.setHoveredObject(null);
+      hoverReadout.hidden = true;
+      canvas.classList.remove('is-interactive-hover');
       for (const btn of camButtons) {
         const match = btn.dataset.preset === activeId;
         btn.classList.toggle('is-active', match);
@@ -471,7 +475,13 @@ function bootstrap(): void {
     cameraController.update(rawDt);
 
     if (lastHoverHit?.kind === 'dome') {
-      updateHoverUi(lastHoverHit);
+      const snap = dialController.getSnapshot();
+      if (snap.phase === 'KAWOOSH' || snap.phase === 'SHUTTING_DOWN') {
+        dhd.setHoveredObject(null);
+        updateHoverUi(null);
+      } else {
+        updateHoverUi(lastHoverHit);
+      }
     }
 
     renderer.render(scene, camera);

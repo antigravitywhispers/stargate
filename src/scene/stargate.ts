@@ -525,12 +525,13 @@ export class StargateModel {
         step.receiveShadow = true;
         pedestalGroup.add(step);
 
-        // Light snow dusting along outer edges of the steps
+        // Soft rounded snow drifts nestled along outer edges of the stone steps
         for (const sx of [-1, 1]) {
-          const drift = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.045, 0.46), snowCapMat);
+          const drift = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 6), snowCapMat);
+          drift.scale.set(1.15, 0.18, 0.75);
           drift.position.set(
-            sx * (w * 0.5 - 0.36),
-            0.46 - s * 0.135 + h * 0.5 + 0.015,
+            sx * (w * 0.5 - 0.34),
+            0.46 - s * 0.135 + h * 0.5 + 0.01,
             dir * (1.28 + s * 0.52),
           );
           drift.receiveShadow = true;

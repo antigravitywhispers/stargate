@@ -183,23 +183,23 @@ export class DhdModel {
     snowRing.receiveShadow = true;
     this.group.add(snowRing);
 
-    // Main tapered frustum column
-    const colGeo = new THREE.CylinderGeometry(0.195, 0.275, 0.80, 20);
+    // Main tapered frustum column (stops cleanly below the tilted console underside at y = 0.80)
+    const colGeo = new THREE.CylinderGeometry(0.195, 0.275, 0.70, 20);
     const column = new THREE.Mesh(colGeo, housingMat);
-    column.position.y = 0.51;
+    column.position.y = 0.45;
     column.castShadow = true;
     column.receiveShadow = true;
     this.group.add(column);
 
     // 14 vertical structural ribs/flutes around the column
-    const ribGeo = new THREE.BoxGeometry(0.036, 0.74, 0.042);
+    const ribGeo = new THREE.BoxGeometry(0.036, 0.64, 0.042);
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2;
       const rib = new THREE.Mesh(ribGeo, i % 2 === 0 ? trimMat : darkMat);
-      const rMid = 0.235;
-      rib.position.set(Math.sin(a) * rMid, 0.50, Math.cos(a) * rMid);
+      const rMid = 0.236;
+      rib.position.set(Math.sin(a) * rMid, 0.44, Math.cos(a) * rMid);
       rib.rotation.y = a;
-      rib.rotation.x = -0.095; // Follow frustum taper
+      rib.rotation.x = -0.10; // Follow frustum taper
       rib.castShadow = true;
       this.group.add(rib);
     }
@@ -221,9 +221,10 @@ export class DhdModel {
     darkMat: THREE.MeshStandardMaterial,
     trimMat: THREE.MeshStandardMaterial,
   ): void {
-    // Tapered saucer underside + outer rim bezel
+    // Tapered saucer underside + outer rim bezel (deep neck mates seamlessly into pedestal column)
     const drumProfile: THREE.Vector2[] = [
-      new THREE.Vector2(0.18, -0.14),
+      new THREE.Vector2(0.175, -0.22),
+      new THREE.Vector2(0.21, -0.15),
       new THREE.Vector2(0.36, -0.09),
       new THREE.Vector2(CONSOLE_RADIUS + 0.01, -0.02),
       new THREE.Vector2(CONSOLE_RADIUS, 0.042),
