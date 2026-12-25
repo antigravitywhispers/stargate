@@ -1,89 +1,83 @@
 {
-  "model": "ACE-Step 1.5 (acestep-v15-turbo: cover tonal/ambient + pure text2music physical foley)",
+  "model": "ElevenLabs Sound Effects v2 (eleven_text_to_sound_v2)",
   "format": "mp3",
-  "sampleRate": 48000,
   "clips": {
     "dhd_press_1": {
       "file": "dhd_press_1.mp3",
-      "durationSec": 0.616,
-      "sizeKB": 12.7,
-      "seed": 3101,
+      "durationSec": 0.8,
+      "sizeKB": 13.5,
       "loop": false,
-      "reference": "dhd_press_1.mp3"
+      "source": "ElevenLabs SFX v2"
     },
     "dhd_press_2": {
       "file": "dhd_press_2.mp3",
-      "durationSec": 0.617,
-      "sizeKB": 10.1,
-      "seed": 3102,
+      "durationSec": 0.8,
+      "sizeKB": 13.5,
       "loop": false,
-      "reference": "dhd_press_2.mp3"
+      "source": "ElevenLabs SFX v2"
     },
     "dhd_press_3": {
       "file": "dhd_press_3.mp3",
-      "durationSec": 0.616,
-      "sizeKB": 10.0,
-      "seed": 3103,
+      "durationSec": 0.8,
+      "sizeKB": 13.5,
       "loop": false,
-      "reference": "dhd_press_3.mp3"
+      "source": "ElevenLabs SFX v2"
     },
     "dhd_dome": {
       "file": "dhd_dome.mp3",
-      "durationSec": 1.116,
-      "sizeKB": 16.6,
-      "seed": 3104,
+      "durationSec": 1.3,
+      "sizeKB": 20.9,
       "loop": false,
-      "reference": "dhd_dome_lock.mp3"
+      "source": "ElevenLabs SFX v2"
     },
     "gate_spin": {
       "file": "gate_spin.mp3",
-      "durationSec": 6.0,
-      "sizeKB": 78.8,
+      "durationSec": 6.5,
+      "sizeKB": 102.5,
       "loop": true,
-      "mode": "text2music-foley"
+      "source": "ElevenLabs SFX v2"
     },
     "chevron_encode": {
       "file": "chevron_encode.mp3",
-      "durationSec": 1.28,
-      "sizeKB": 36.0,
+      "durationSec": 1.4,
+      "sizeKB": 22.5,
       "loop": false,
-      "mode": "text2music-foley"
+      "source": "ElevenLabs SFX v2"
     },
     "chevron_lock": {
       "file": "chevron_lock.mp3",
-      "durationSec": 1.85,
-      "sizeKB": 45.8,
+      "durationSec": 1.9,
+      "sizeKB": 30.2,
       "loop": false,
-      "mode": "text2music-foley"
+      "source": "ElevenLabs SFX v2"
     },
     "kawoosh": {
       "file": "kawoosh.mp3",
-      "durationSec": 4.3,
-      "sizeKB": 67.9,
+      "durationSec": 4.4,
+      "sizeKB": 69.8,
       "loop": false,
-      "mode": "text2music-foley"
+      "source": "ElevenLabs SFX v2"
     },
     "event_horizon_loop": {
       "file": "event_horizon_loop.mp3",
-      "durationSec": 5.2,
-      "sizeKB": 84.7,
-      "seed": 3109,
+      "durationSec": 6.0,
+      "sizeKB": 94.7,
       "loop": true,
-      "reference": "event_horizon_loop.wav"
+      "source": "ElevenLabs SFX v2"
     },
     "gate_close": {
       "file": "gate_close.mp3",
-      "durationSec": 2.5,
-      "sizeKB": 35.1,
+      "durationSec": 2.4,
+      "sizeKB": 38.4,
       "loop": false,
-      "mode": "text2music-foley"
+      "source": "ElevenLabs SFX v2"
     },
     "dial_fail": {
       "file": "dial_fail.mp3",
-      "durationSec": 2.0,
-      "sizeKB": 13.1,
+      "durationSec": 2.1,
+      "sizeKB": 33.5,
       "loop": false,
-      "mode": "text2music-foley"
+      "source": "ElevenLabs SFX v2"
     }
   }
 }

@@ -7,3 +7,6 @@ dist/
 .env
 .env.*
 research/references/acestep_work/
+research/references/tangoflux_raw/
+research/references/elevenlabs_sfx/
+research/references/cc0_foley/*.mp3

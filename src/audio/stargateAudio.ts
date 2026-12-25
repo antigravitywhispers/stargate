@@ -1,10 +1,10 @@
 /**
- * Hybrid ACE-Step 1.5 Sample-Backed Web Audio Engine for Stargate SG-1
+ * Sample-Backed Web Audio Engine for Stargate SG-1
  *
- * Plays locally generated ACE-Step 1.5 studio audio clips (`public/audio/*.mp3`) through a Web
- * Audio API dynamics bus with pitch micro-variation across DHD keys, smooth crossfaded looping
- * for the spinning Stargate ring & active event horizon hum, and automatic procedural fallback
- * if an individual buffer is still loading or unavailable.
+ * Plays audited ElevenLabs Sound Effects v2 clips (`public/audio/*.mp3`) through a Web Audio
+ * API dynamics bus with pitch micro-variation across DHD keys, smooth crossfaded looping for
+ * the spinning Stargate ring & active event horizon hum, and automatic procedural fallback if
+ * an individual buffer is still loading or unavailable.
  */
 
 type ClipId =

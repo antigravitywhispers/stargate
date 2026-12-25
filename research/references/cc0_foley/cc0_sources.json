@@ -1,0 +1,58 @@
+{
+  "stone_grind": [
+    {
+      "file": "stone_grind_1.mp3",
+      "url": "https://cdn.freesound.org/previews/578/578491_6911631-hq.mp3",
+      "kb": 320.9
+    },
+    {
+      "file": "stone_grind_2.mp3",
+      "url": "https://cdn.freesound.org/previews/743/743261_71257-hq.mp3",
+      "kb": 6.3
+    }
+  ],
+  "pneumatic_hiss": [
+    {
+      "file": "pneumatic_hiss_1.mp3",
+      "url": "https://cdn.freesound.org/previews/861/861613_17997500-hq.mp3",
+      "kb": 305.2
+    }
+  ],
+  "metal_slam": [
+    {
+      "file": "metal_slam_1.mp3",
+      "url": "https://cdn.freesound.org/previews/532/532788_4682347-hq.mp3",
+      "kb": 411.8
+    },
+    {
+      "file": "metal_slam_2.mp3",
+      "url": "https://cdn.freesound.org/previews/532/532787_4682347-hq.mp3",
+      "kb": 218.2
+    }
+  ],
+  "underwater_blast": [
+    {
+      "file": "underwater_blast_1.mp3",
+      "url": "https://cdn.freesound.org/previews/459/459150_6142149-hq.mp3",
+      "kb": 28.5
+    },
+    {
+      "file": "underwater_blast_2.mp3",
+      "url": "https://cdn.freesound.org/previews/159/159402_1656228-hq.mp3",
+      "kb": 55.6
+    }
+  ],
+  "water_rush": [
+    {
+      "file": "water_rush_1.mp3",
+      "url": "https://cdn.freesound.org/previews/523/523022_5310700-hq.mp3",
+      "kb": 217.8
+    },
+    {
+      "file": "water_rush_2.mp3",
+      "url": "https://cdn.freesound.org/previews/555/555458_12400492-hq.mp3",
+      "kb": 851.8
+    }
+  ],
+  "portal_hum": []
+}
