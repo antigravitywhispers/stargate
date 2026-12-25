@@ -212,7 +212,7 @@ body,
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: min(440px, calc(100vw - 24px));
+  max-width: min(520px, calc(100vw - 24px));
 }
 
 .hud-actions-row {
@@ -275,6 +275,16 @@ body,
 
 .hud-btn-accent:hover:not(:disabled) {
   background: rgba(235, 114, 24, 0.95);
+}
+
+.hud-btn-cyan {
+  background: rgba(20, 118, 168, 0.82);
+  border-color: rgba(102, 217, 255, 0.62);
+  color: #eefbff;
+}
+
+.hud-btn-cyan:hover:not(:disabled) {
+  background: rgba(28, 146, 204, 0.95);
 }
 
 .hud-btn-danger {

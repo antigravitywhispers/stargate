@@ -14,6 +14,7 @@ import { CameraController } from './camera/cameraController';
 interface StargateDebugHandle {
   getState: () => DialStateSnapshot;
   dialPreset: (id: string) => void;
+  forceKawoosh: () => void;
   pressGlyph: (glyphId: number) => boolean;
   pressDome: () => void;
   closeOrAbort: () => void;
@@ -113,6 +114,7 @@ function bootstrap(): void {
   const chevronSlotsEl = document.getElementById('chevron-slots')!;
   const presetSelect = document.getElementById('preset-select') as HTMLSelectElement;
   const btnDialPreset = document.getElementById('btn-dial-preset') as HTMLButtonElement;
+  const btnKawoosh = document.getElementById('btn-kawoosh') as HTMLButtonElement;
   const btnShutdown = document.getElementById('btn-shutdown') as HTMLButtonElement;
   const btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
   const muteIcon = document.getElementById('mute-icon')!;
@@ -351,6 +353,12 @@ function bootstrap(): void {
     }
   });
 
+  btnKawoosh.addEventListener('click', () => {
+    audio.unlock();
+    const addr = CANONICAL_ADDRESSES.find((a) => a.id === presetSelect.value);
+    dialController.forceKawoosh(addr);
+  });
+
   btnShutdown.addEventListener('click', () => {
     audio.unlock();
     dialController.abortOrClose();
@@ -384,7 +392,11 @@ function bootstrap(): void {
     else if (e.code === 'Digit3') cameraController.goToPreset('side');
     else if (e.code === 'Digit4') cameraController.goToPreset('chevron');
     else if (e.code === 'Digit5') cameraController.goToPreset('aerial');
-    else if (e.code === 'Escape') dialController.abortOrClose();
+    else if (e.code === 'KeyK') {
+      audio.unlock();
+      const addr = CANONICAL_ADDRESSES.find((a) => a.id === presetSelect.value);
+      dialController.forceKawoosh(addr);
+    } else if (e.code === 'Escape') dialController.abortOrClose();
     else if (e.code === 'KeyM') {
       const muted = audio.toggleMute();
       btnMute.setAttribute('aria-pressed', muted ? 'true' : 'false');
@@ -434,6 +446,10 @@ function bootstrap(): void {
     dialPreset: (id: string) => {
       const addr = CANONICAL_ADDRESSES.find((a) => a.id === id);
       if (addr) dialController.dialPresetAddress(addr);
+    },
+    forceKawoosh: () => {
+      const addr = CANONICAL_ADDRESSES.find((a) => a.id === presetSelect.value);
+      dialController.forceKawoosh(addr);
     },
     pressGlyph: (glyphId: number) => {
       const g = GLYPH_BY_ID.get(glyphId);

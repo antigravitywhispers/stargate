@@ -235,6 +235,29 @@ export class DialController {
     this.emitState();
   }
 
+  /**
+   * Immediately locks all 7 chevrons and triggers the unstable vortex ("kawoosh")
+   * from any state so users can inspect the vortex repeatedly without waiting for a full dial.
+   */
+  public forceKawoosh(address?: GateAddress): void {
+    this.resetImmediate();
+    const coords = address ? [...address.glyphs, address.origin] : [27, 7, 15, 32, 12, 30, 1];
+    for (const gId of coords) {
+      this.dialedGlyphs.push(gId);
+      if (gId >= 2) {
+        this.hooks.setDhdKeyPressed(gId, true);
+      }
+    }
+    this.lockedCount = 7;
+    this.hooks.setDhdDomeState(true, 1.0);
+    this.hooks.setTopChevronClamp(1);
+    for (let c = 1; c <= 6; c++) {
+      this.hooks.setDialChevronGlow(c, 1.0);
+    }
+    this.hooks.setDialChevronGlow(7, 1.35);
+    this.beginKawoosh();
+  }
+
   public shutdownWormhole(): void {
     if (this.phase !== 'ACTIVE') return;
     this.autoDialQueue = [];

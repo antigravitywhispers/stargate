@@ -411,10 +411,17 @@ def main() -> int:
         assert_non_blank_screenshot(s6)
         print("[PASS] 06_mobile_390x844.png verified")
 
-        # 7. Shutdown wormhole and verify return to IDLE
+        # 7. Test the Force Kawoosh button directly (can re-trigger vortex immediately for inspection)
+        client.execute_js("document.getElementById('btn-kawoosh').click();")
+        time.sleep(0.35)
+        st_forced = client.execute_js("return window.__stargateApp.getState();")
+        assert st_forced["phase"] == "KAWOOSH", f"Expected KAWOOSH after clicking Kawoosh button, got {st_forced}"
+        print("[PASS] Clicking Kawoosh button immediately triggered unstable vortex")
+
+        # 8. Shutdown / abort wormhole and verify return to IDLE
         client.execute_js("window.__stargateApp.setSpeedMultiplier(2.0);")
         client.execute_js("window.__stargateApp.closeOrAbort();")
-        time.sleep(1.2)
+        time.sleep(0.5)
         st_closed = client.execute_js("return window.__stargateApp.getState();")
         assert st_closed["phase"] == "IDLE", f"Expected IDLE after shutdown, got {st_closed}"
         print("[PASS] Wormhole shutdown returned cleanly to IDLE")

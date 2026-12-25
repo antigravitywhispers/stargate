@@ -192,4 +192,26 @@ describe('DialController end-to-end dialing lifecycle', () => {
     expect(ctrl.getSnapshot().phase).toBe('IDLE');
     expect(ctrl.getSnapshot().dialedGlyphs).toHaveLength(0);
   });
+
+  // Verifies forceKawoosh immediately locks all 7 chevrons, enters KAWOOSH, and settles into ACTIVE.
+  it('immediately triggers kawoosh from idle or active state for direct inspection', () => {
+    const { hooks } = createMockHooks();
+    const ctrl = new DialController(hooks);
+    const chulak = CANONICAL_ADDRESSES[1];
+
+    ctrl.forceKawoosh(chulak);
+    expect(ctrl.getSnapshot().phase).toBe('KAWOOSH');
+    expect(ctrl.getSnapshot().lockedCount).toBe(7);
+    expect(ctrl.getSnapshot().activeDestination).toBe('Chulak');
+    expect(hooks.triggerKawoosh).toHaveBeenCalledTimes(1);
+    expect(hooks.playKawoosh).toHaveBeenCalledTimes(1);
+
+    advance(ctrl, 3.6);
+    expect(ctrl.getSnapshot().phase).toBe('ACTIVE');
+
+    // Re-triggering while active cleanly restarts the kawoosh
+    ctrl.forceKawoosh(chulak);
+    expect(ctrl.getSnapshot().phase).toBe('KAWOOSH');
+    expect(hooks.triggerKawoosh).toHaveBeenCalledTimes(2);
+  });
 });
