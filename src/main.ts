@@ -1,0 +1,475 @@
+import './styles.css';
+import * as THREE from 'three';
+import { CANONICAL_ADDRESSES, drawGlyph, GLYPH_BY_ID } from './data/glyphs';
+import { createProceduralTextures } from './scene/textures';
+import { StargateModel } from './scene/stargate';
+import { DhdModel, type DhdInteractiveHit } from './scene/dhd';
+import { StargateVfx } from './scene/vfx';
+import { createEnvironments, type SceneEnvironment } from './scene/environments';
+import { StargateAudioEngine } from './audio/stargateAudio';
+import { DialController, type DialStateSnapshot } from './controller/dialController';
+import { CameraController } from './camera/cameraController';
+
+interface StargateDebugHandle {
+  getState: () => DialStateSnapshot;
+  dialPreset: (id: string) => void;
+  pressGlyph: (glyphId: number) => boolean;
+  pressDome: () => void;
+  closeOrAbort: () => void;
+  setCameraPreset: (id: string) => void;
+  getCameraPosition: () => [number, number, number];
+  setSpeedMultiplier: (m: number) => void;
+  getDhdKeyScreenCoords: (glyphId: number) => { x: number; y: number } | null;
+  getDhdDomeScreenCoords: () => { x: number; y: number } | null;
+}
+
+declare global {
+  interface Window {
+    __stargateApp?: StargateDebugHandle;
+  }
+}
+
+function showWebGLError(message: string): void {
+  const banner = document.getElementById('webgl-error');
+  const text = document.getElementById('webgl-error-text');
+  if (banner && text) {
+    text.textContent = message;
+    banner.hidden = false;
+  }
+}
+
+function bootstrap(): void {
+  const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement | null;
+  if (!canvas) return;
+
+  // --- 1. RENDERER ---
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+  } catch (err) {
+    showWebGLError(`Could not start WebGL renderer: ${String(err)}`);
+    return;
+  }
+
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  // --- 2. SCENE, CAMERA & PROCEDURAL TEXTURES ---
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(
+    52,
+    window.innerWidth / Math.max(1, window.innerHeight),
+    0.1,
+    220,
+  );
+
+  const textures = createProceduralTextures();
+
+  // --- 3. SWAPPABLE ENVIRONMENT (Snowy Forest default) ---
+  const environments = createEnvironments();
+  const activeEnv: SceneEnvironment = environments[0];
+  activeEnv.mount(scene, textures);
+
+  const sceneBadge = document.getElementById('scene-badge');
+  if (sceneBadge) sceneBadge.textContent = activeEnv.name;
+
+  // --- 4. HERO 3D MODELS & VFX ---
+  const stargate = new StargateModel(textures);
+  stargate.group.position.set(...activeEnv.placement.gatePosition);
+  stargate.group.rotation.y = activeEnv.placement.gateRotationY;
+  scene.add(stargate.group);
+
+  const vfx = new StargateVfx(textures);
+  stargate.group.add(vfx.group);
+
+  const dhd = new DhdModel(textures);
+  dhd.group.position.set(...activeEnv.placement.dhdPosition);
+  dhd.group.rotation.y = activeEnv.placement.dhdRotationY;
+  scene.add(dhd.group);
+
+  // --- 5. PROCEDURAL WEB AUDIO ENGINE ---
+  const audio = new StargateAudioEngine();
+
+  // --- 6. HUD ELEMENTS ---
+  const statusBadge = document.getElementById('gate-status-badge')!;
+  const statusMessage = document.getElementById('status-message')!;
+  const chevronSlotsEl = document.getElementById('chevron-slots')!;
+  const presetSelect = document.getElementById('preset-select') as HTMLSelectElement;
+  const btnDialPreset = document.getElementById('btn-dial-preset') as HTMLButtonElement;
+  const btnShutdown = document.getElementById('btn-shutdown') as HTMLButtonElement;
+  const btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
+  const muteIcon = document.getElementById('mute-icon')!;
+  const btnHelp = document.getElementById('btn-help') as HTMLButtonElement;
+  const helpDrawer = document.getElementById('help-drawer')!;
+  const hoverReadout = document.getElementById('hover-readout')!;
+  const hoverGlyphCanvas = document.getElementById('hover-glyph-canvas') as HTMLCanvasElement;
+  const hoverGlyphLabel = document.getElementById('hover-glyph-label')!;
+  const camButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.cam-btn'));
+
+  // Build 7 HUD chevron glyph slots
+  const slotElements: Array<{ root: HTMLDivElement; canvas: HTMLCanvasElement }> = [];
+  for (let i = 1; i <= 7; i++) {
+    const slot = document.createElement('div');
+    slot.className = i === 7 ? 'chevron-slot is-origin' : 'chevron-slot';
+    const num = document.createElement('span');
+    num.className = 'chevron-slot-num';
+    num.textContent = String(i);
+    const cv = document.createElement('canvas');
+    cv.width = 48;
+    cv.height = 48;
+    slot.append(num, cv);
+    chevronSlotsEl.appendChild(slot);
+    slotElements.push({ root: slot, canvas: cv });
+  }
+
+  // Populate Quick-Dial canonical SG-1 addresses
+  for (const addr of CANONICAL_ADDRESSES) {
+    const opt = document.createElement('option');
+    opt.value = addr.id;
+    opt.textContent = `${addr.name} — ${addr.subtitle}`;
+    presetSelect.appendChild(opt);
+  }
+  presetSelect.value = CANONICAL_ADDRESSES[0].id;
+
+  const renderHudState = (snap: DialStateSnapshot): void => {
+    statusMessage.textContent = snap.statusMessage;
+    btnShutdown.disabled = !snap.canCloseOrAbort;
+    btnShutdown.textContent = snap.phase === 'ACTIVE' ? 'Close' : 'Abort';
+
+    statusBadge.className = 'status-badge';
+    if (snap.phase === 'ACTIVE') {
+      statusBadge.classList.add('status-active');
+      statusBadge.textContent = snap.activeDestination
+        ? `ACTIVE · ${snap.activeDestination.toUpperCase()}`
+        : 'WORMHOLE ACTIVE';
+    } else if (snap.phase === 'KAWOOSH') {
+      statusBadge.classList.add('status-active');
+      statusBadge.textContent = 'KAWOOSH';
+    } else if (snap.phase === 'DIALING_SPIN' || snap.phase === 'CHEVRON_LOCKING') {
+      statusBadge.classList.add('status-dialing');
+      statusBadge.textContent = `CHEVRON ${Math.min(7, snap.lockedCount + 1)}`;
+    } else if (snap.phase === 'SHUTTING_DOWN' || snap.phase === 'ABORTING') {
+      statusBadge.classList.add('status-error');
+      statusBadge.textContent = snap.phase === 'SHUTTING_DOWN' ? 'CLOSING' : 'ABORTING';
+    } else {
+      statusBadge.classList.add('status-idle');
+      statusBadge.textContent = 'IDLE';
+    }
+
+    for (let i = 0; i < 7; i++) {
+      const slot = slotElements[i];
+      const glyphId = snap.dialedGlyphs[i];
+      const isLocked = i < snap.lockedCount;
+      const isQueued = glyphId !== undefined && !isLocked;
+
+      slot.root.classList.toggle('is-locked', isLocked);
+      slot.root.classList.toggle('is-queued', isQueued);
+
+      const ctx = slot.canvas.getContext('2d')!;
+      ctx.clearRect(0, 0, slot.canvas.width, slot.canvas.height);
+      if (glyphId !== undefined) {
+        drawGlyph(ctx, glyphId, 24, 24, 34, {
+          strokeStyle: isLocked ? '#ffb85c' : '#e08b36',
+          lineWidth: 3.1,
+        });
+      }
+    }
+  };
+
+  // --- 7. DIALING STATE MACHINE ---
+  const dialController = new DialController({
+    getRingAngle: () => stargate.getInnerRingAngle(),
+    getRingAngleForGlyph: (g) => stargate.getRingAngleForGlyph(g),
+    setRingAngle: (a) => stargate.setInnerRingAngle(a),
+    setDialChevronGlow: (n, lvl) => stargate.setDialChevronGlow(n, lvl),
+    setTopChevronClamp: (c) => stargate.setTopChevronClamp(c),
+    setTopChevronFlash: (lvl) => stargate.setTopChevronFlash(lvl),
+    extinguishAllChevrons: () => stargate.extinguishAllChevrons(),
+    setDhdKeyPressed: (g, p) => dhd.setGlyphKeyPressed(g, p),
+    triggerDhdDomePress: () => dhd.triggerDomePress(),
+    setDhdDomeState: (active, pre) => dhd.setDomeState(active, pre),
+    resetDhd: () => dhd.resetAllKeys(),
+    triggerKawoosh: () => vfx.triggerKawoosh(),
+    setEventHorizonActive: (a) => vfx.setEventHorizonActive(a),
+    setShutdownProgress: (p) => vfx.setShutdownProgress(p),
+    resetVfx: () => vfx.resetImmediate(),
+    playDhdButton: (k, inner) => audio.playDhdButton(k, inner),
+    playDhdDome: () => audio.playDhdDome(),
+    startRingSpin: () => audio.startRingSpin(),
+    updateRingSpin: (dt, spd) => audio.updateRingSpin(dt, spd),
+    stopRingSpin: () => audio.stopRingSpin(),
+    playChevronLock: (is7) => audio.playChevronLock(is7),
+    playKawoosh: () => audio.playKawoosh(),
+    startEventHorizonHum: () => audio.startEventHorizonHum(),
+    stopEventHorizonHum: () => audio.stopEventHorizonHum(),
+    playShutdown: () => audio.playShutdown(),
+    playDialAbort: () => audio.playDialAbort(),
+    onStateChange: renderHudState,
+  });
+
+  // --- 8. MOVABLE CAMERA CONTROLLER ---
+  const cameraController = new CameraController(
+    camera,
+    canvas,
+    activeEnv.cameraPresets,
+    (activeId) => {
+      for (const btn of camButtons) {
+        const match = btn.dataset.preset === activeId;
+        btn.classList.toggle('is-active', match);
+        btn.setAttribute('aria-pressed', match ? 'true' : 'false');
+      }
+    },
+  );
+
+  // --- 9. DHD 3D RAYCAST INTERACTION (Hover + Click vs Orbit Drag) ---
+  const raycaster = new THREE.Raycaster();
+  const pointerNdc = new THREE.Vector2();
+  let pointerDownPos: { x: number; y: number } | null = null;
+  let lastHoverHit: DhdInteractiveHit | null = null;
+
+  const updatePointerNdc = (clientX: number, clientY: number): void => {
+    const rect = canvas.getBoundingClientRect();
+    pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  };
+
+  const raycastDhd = (clientX: number, clientY: number): THREE.Object3D | null => {
+    updatePointerNdc(clientX, clientY);
+    raycaster.setFromCamera(pointerNdc, camera);
+    const hits = raycaster.intersectObjects(dhd.interactiveMeshes, false);
+    return hits.length > 0 ? hits[0].object : null;
+  };
+
+  const updateHoverUi = (hit: DhdInteractiveHit | null): void => {
+    lastHoverHit = hit;
+    canvas.classList.toggle('is-interactive-hover', hit !== null);
+
+    if (!hit) {
+      hoverReadout.hidden = true;
+      return;
+    }
+
+    const ctx = hoverGlyphCanvas.getContext('2d')!;
+    ctx.clearRect(0, 0, hoverGlyphCanvas.width, hoverGlyphCanvas.height);
+
+    if (hit.kind === 'dome') {
+      ctx.fillStyle = '#ff4318';
+      ctx.beginPath();
+      ctx.arc(16, 16, 10, 0, Math.PI * 2);
+      ctx.fill();
+      const snap = dialController.getSnapshot();
+      hoverGlyphLabel.textContent =
+        snap.phase === 'ACTIVE'
+          ? 'Center Crystal — Shut Down Wormhole'
+          : snap.dialedGlyphs.length === 6
+            ? 'Center Crystal — Lock Chevron 7 & Engage!'
+            : 'Center Crystal — Engage Wormhole (6 glyphs first)';
+    } else {
+      drawGlyph(ctx, hit.glyphId, 16, 16, 26, { strokeStyle: '#ffbe66', lineWidth: 2.3 });
+      hoverGlyphLabel.textContent = `#${hit.glyphId} · ${hit.name}`;
+    }
+    hoverReadout.hidden = false;
+  };
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (pointerDownPos) {
+      const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (moved > 6) {
+        canvas.classList.add('is-dragging');
+        updateHoverUi(null);
+        dhd.setHoveredObject(null);
+        return;
+      }
+    }
+    const hitObj = raycastDhd(e.clientX, e.clientY);
+    const hitInfo = dhd.setHoveredObject(hitObj);
+    updateHoverUi(hitInfo);
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    audio.unlock();
+    pointerDownPos = { x: e.clientX, y: e.clientY };
+  });
+
+  canvas.addEventListener('pointerup', (e) => {
+    canvas.classList.remove('is-dragging');
+    if (e.button !== 0 || !pointerDownPos) {
+      pointerDownPos = null;
+      return;
+    }
+    const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+    pointerDownPos = null;
+
+    // Only treat as a DHD button press if the user clicked rather than dragged the camera
+    if (dist <= 6) {
+      const hitObj = raycastDhd(e.clientX, e.clientY);
+      const hitInfo = dhd.setHoveredObject(hitObj);
+      updateHoverUi(hitInfo);
+      if (hitInfo?.kind === 'glyph') {
+        dialController.pressDhdGlyph(hitInfo.glyphId, hitInfo.keyIndex, hitInfo.ring === 'inner');
+      } else if (hitInfo?.kind === 'dome') {
+        dialController.pressDhdDome();
+      }
+    }
+  });
+
+  canvas.addEventListener('pointerleave', () => {
+    pointerDownPos = null;
+    canvas.classList.remove('is-dragging');
+    dhd.setHoveredObject(null);
+    updateHoverUi(null);
+  });
+
+  // --- 10. HUD & KEYBOARD BINDINGS ---
+  btnDialPreset.addEventListener('click', () => {
+    audio.unlock();
+    const addr = CANONICAL_ADDRESSES.find((a) => a.id === presetSelect.value);
+    if (addr) {
+      dialController.dialPresetAddress(addr);
+    }
+  });
+
+  btnShutdown.addEventListener('click', () => {
+    audio.unlock();
+    dialController.abortOrClose();
+  });
+
+  btnMute.addEventListener('click', () => {
+    const muted = audio.toggleMute();
+    btnMute.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    muteIcon.textContent = muted ? '🔇' : '🔊';
+  });
+
+  btnHelp.addEventListener('click', () => {
+    const open = helpDrawer.hidden;
+    helpDrawer.hidden = !open;
+    btnHelp.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+
+  for (const btn of camButtons) {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.preset;
+      if (id) cameraController.goToPreset(id);
+    });
+  }
+
+  window.addEventListener('keydown', (e) => {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+    if (e.code === 'Digit1') cameraController.goToPreset('dhd');
+    else if (e.code === 'Digit2') cameraController.goToPreset('front');
+    else if (e.code === 'Digit3') cameraController.goToPreset('side');
+    else if (e.code === 'Digit4') cameraController.goToPreset('chevron');
+    else if (e.code === 'Digit5') cameraController.goToPreset('aerial');
+    else if (e.code === 'Escape') dialController.abortOrClose();
+    else if (e.code === 'KeyM') {
+      const muted = audio.toggleMute();
+      btnMute.setAttribute('aria-pressed', muted ? 'true' : 'false');
+      muteIcon.textContent = muted ? '🔇' : '🔊';
+    } else {
+      cameraController.setKeyState(e.code, true);
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    cameraController.setKeyState(e.code, false);
+  });
+
+  window.addEventListener('blur', () => {
+    cameraController.clearKeys();
+  });
+
+  window.addEventListener('resize', () => {
+    const w = window.innerWidth;
+    const h = Math.max(1, window.innerHeight);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+  });
+
+  // --- 11. ANIMATION LOOP ---
+  let speedMultiplier = 1.0;
+  let lastTime = performance.now();
+  let elapsed = 0;
+
+  const projectWorldToScreen = (obj: THREE.Object3D): { x: number; y: number } | null => {
+    scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(obj);
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+    center.project(camera);
+    if (center.z > 1) return null;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: rect.left + (center.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-center.y * 0.5 + 0.5) * rect.height,
+    };
+  };
+
+  window.__stargateApp = {
+    getState: () => dialController.getSnapshot(),
+    dialPreset: (id: string) => {
+      const addr = CANONICAL_ADDRESSES.find((a) => a.id === id);
+      if (addr) dialController.dialPresetAddress(addr);
+    },
+    pressGlyph: (glyphId: number) => {
+      const g = GLYPH_BY_ID.get(glyphId);
+      if (!g || glyphId < 2) return false;
+      return dialController.pressDhdGlyph(glyphId, glyphId - 2, glyphId <= 20);
+    },
+    pressDome: () => dialController.pressDhdDome(),
+    closeOrAbort: () => dialController.abortOrClose(),
+    setCameraPreset: (id: string) => cameraController.applyPresetImmediate(id),
+    getCameraPosition: () => [camera.position.x, camera.position.y, camera.position.z],
+    setSpeedMultiplier: (m: number) => {
+      speedMultiplier = Math.max(0.2, Math.min(12, m));
+    },
+    getDhdKeyScreenCoords: (glyphId: number) => {
+      const key = dhd.keyByGlyphId.get(glyphId);
+      return key ? projectWorldToScreen(key.mesh) : null;
+    },
+    getDhdDomeScreenCoords: () => projectWorldToScreen(dhd.dome.mesh),
+  };
+
+  const animate = (now: number): void => {
+    requestAnimationFrame(animate);
+    const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+    lastTime = now;
+    const dt = rawDt * speedMultiplier;
+    elapsed += dt;
+
+    dialController.update(dt);
+    vfx.update(dt, elapsed);
+
+    const gateEnergy = vfx.getGateEnergy();
+    const chevronPulse =
+      dialController.getSnapshot().phase === 'KAWOOSH'
+        ? 1.18 + Math.sin(elapsed * 14) * 0.12
+        : 1.0;
+
+    stargate.update(dt, chevronPulse);
+    dhd.update(dt, elapsed);
+    activeEnv.update(dt, elapsed, gateEnergy);
+    cameraController.update(rawDt);
+
+    if (lastHoverHit?.kind === 'dome') {
+      updateHoverUi(lastHoverHit);
+    }
+
+    renderer.render(scene, camera);
+  };
+
+  requestAnimationFrame(animate);
+}
+
+bootstrap();
