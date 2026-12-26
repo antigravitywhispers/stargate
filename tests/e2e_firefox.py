@@ -658,10 +658,13 @@ def main() -> int:
             client.execute_js("window.__stargateApp.closeOrAbort();")
             time.sleep(0.25)
 
-        # 10. Assert zero runtime JS errors
+        # 10. Assert zero runtime JS errors on desktop
         errs = client.execute_js("return window.__testErrors;")
         assert errs == [], f"Unexpected runtime page errors: {errs}"
-        print("[PASS] Zero uncaught JS/WebGL errors across entire E2E lifecycle!")
+        print("[PASS] Zero uncaught JS/WebGL errors across entire desktop E2E lifecycle!")
+
+        # 11. Dedicated Mobile-Emulated Firefox Profile Smoke Test (exercises `isMobile` WebGL & touch codepath!)
+        run_mobile_emulated_smoke(http_port)
         return 0
     finally:
         if client is not None:
@@ -673,6 +676,145 @@ def main() -> int:
             ff_proc.kill()
         server.shutdown()
         shutil.rmtree(profile_dir, ignore_errors=True)
+
+
+def run_mobile_emulated_smoke(http_port: int) -> None:
+    """Boots a separate headless Firefox profile with an iOS Safari mobile User-Agent at 390x844
+    so the mobile `isMobile` WebGL initialization, staggered prewarm, deferred SDF shader compile,
+    and responsive HUD layout are exercised end-to-end automatically."""
+    mobile_port = pick_free_port()
+    mobile_profile = Path(tempfile.mkdtemp(prefix="ff_stargate_mobile_"))
+    mobile_ua = (
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) "
+        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1"
+    )
+    (mobile_profile / "user.js").write_text(
+        "\n".join(
+            [
+                f'user_pref("marionette.port", {mobile_port});',
+                f'user_pref("general.useragent.override", "{mobile_ua}");',
+                'user_pref("webgl.force-enabled", true);',
+                'user_pref("webgl.disabled", false);',
+                'user_pref("gfx.webrender.software", true);',
+                'user_pref("media.volume_scale", "0.0");',
+                'user_pref("browser.shell.checkDefaultBrowser", false);',
+                'user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    ff_env = os.environ.copy()
+    ff_env["MOZ_HEADLESS"] = "1"
+    ff_env["LIBGL_ALWAYS_SOFTWARE"] = "1"
+
+    m_proc = subprocess.Popen(
+        [
+            "firefox",
+            "--headless",
+            "--marionette",
+            "--no-remote",
+            "--profile",
+            str(mobile_profile),
+            "about:blank",
+        ],
+        env=ff_env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    m_client: MarionetteClient | None = None
+    try:
+        m_client = MarionetteClient(mobile_port, timeout=30.0)
+        m_client.cmd("WebDriver:NewSession", {"capabilities": {}})
+        m_client.set_viewport(390, 844)
+        m_client.cmd("WebDriver:Navigate", {"url": f"http://127.0.0.1:{http_port}/index.html"})
+
+        deadline = time.time() + 20.0
+        ready = False
+        while time.time() < deadline:
+            ready = bool(m_client.execute_js("return Boolean(window.__stargateApp);"))
+            if ready:
+                break
+            time.sleep(0.2)
+        assert ready, "Mobile-emulated profile timed out waiting for window.__stargateApp!"
+
+        m_client.execute_js(
+            """
+            window.__mobileErrors = [];
+            window.addEventListener('error', (e) => window.__mobileErrors.push(e.message || String(e)));
+            window.addEventListener('unhandledrejection', (e) => window.__mobileErrors.push(String(e.reason)));
+            """
+        )
+        # Let staggered mobile prewarm (160ms + 420ms) settle cleanly
+        time.sleep(1.0)
+
+        ua = str(m_client.execute_js("return navigator.userAgent;"))
+        assert "iPhone" in ua and "Mobile" in ua, f"Expected mobile UA override, got {ua}"
+        assert m_client.execute_js("return document.getElementById('webgl-error').hidden;") is True, (
+            "Mobile-emulated profile displayed WebGL error banner!"
+        )
+
+        # Verify HUD top-left has zero child overflow on 390x844 mobile
+        m_overflow = m_client.execute_js(
+            """
+            const panel = document.querySelector('.hud-top-left').getBoundingClientRect();
+            const bad = [];
+            for (const el of document.querySelectorAll('.hud-top-left *')) {
+              const r = el.getBoundingClientRect();
+              if (r.width > 0 && (r.right > panel.right + 1.5 || r.left < panel.left - 1.5)) {
+                bad.push({ tag: el.tagName, cls: el.className, right: r.right, panelRight: panel.right });
+              }
+            }
+            return bad;
+            """
+        )
+        assert m_overflow == [], f"Mobile HUD top-left overflow detected: {m_overflow}"
+
+        # Trigger classic kawoosh -> ACTIVE on mobile codepath
+        m_client.execute_js("window.__stargateApp.setSpeedMultiplier(10.0);")
+        m_client.execute_js("document.getElementById('btn-kawoosh').click();")
+        deadline = time.time() + 10.0
+        while time.time() < deadline:
+            if m_client.execute_js("return window.__stargateApp.getState().phase;") == "ACTIVE":
+                break
+            time.sleep(0.08)
+        assert m_client.execute_js("return window.__stargateApp.getState().phase;") == "ACTIVE", (
+            "Mobile-emulated kawoosh never settled into ACTIVE!"
+        )
+
+        s_mob = SHOT_DIR / "16_mobile_emulated_ios_390x844.png"
+        m_client.screenshot(s_mob)
+        mm, sm = assert_non_blank_screenshot(s_mob)
+
+        # Also test deferred on-demand SDF Metaball shader compilation on mobile!
+        m_client.execute_js("document.getElementById('btn-kawoosh-mode').click();")
+        m_client.execute_js("document.getElementById('btn-kawoosh').click();")
+        deadline = time.time() + 10.0
+        saw_sdf_kawoosh = False
+        while time.time() < deadline:
+            if m_client.execute_js("return window.__stargateApp.getState().phase;") == "KAWOOSH":
+                saw_sdf_kawoosh = True
+                time.sleep(0.2)
+                break
+            time.sleep(0.06)
+        assert saw_sdf_kawoosh, "Mobile-emulated on-demand SDF kawoosh did not activate!"
+
+        m_errs = m_client.execute_js("return window.__mobileErrors;")
+        assert m_errs == [], f"Unexpected mobile-emulated JS/WebGL errors: {m_errs}"
+        print(
+            f"[PASS] 16_mobile_emulated_ios_390x844.png (iOS mobile UA path + classic & on-demand SDF kawoosh, "
+            f"zero HUD overflow, zero errors) rendered (mean={mm:.1f}, std={sm:.1f})"
+        )
+    finally:
+        if m_client is not None:
+            m_client.close()
+        m_proc.terminate()
+        try:
+            m_proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            m_proc.kill()
+        shutil.rmtree(mobile_profile, ignore_errors=True)
 
 
 if __name__ == "__main__":
