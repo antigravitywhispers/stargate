@@ -903,6 +903,9 @@ def main() -> int:
 
         # 11. Dedicated Mobile-Emulated Firefox Profile Smoke Test (exercises `isMobile` WebGL & touch codepath!)
         run_mobile_emulated_smoke(http_port)
+
+        # 12. Secondary Headless Chromium Mobile (Android ANGLE) Smoke Check (catches Chromium/ANGLE regressions!)
+        run_chromium_mobile_angle_smoke()
         return 0
     finally:
         if client is not None:
@@ -1107,5 +1110,105 @@ def run_mobile_emulated_smoke(http_port: int) -> None:
         shutil.rmtree(mobile_profile, ignore_errors=True)
 
 
+def run_chromium_mobile_angle_smoke() -> None:
+    """Runs a secondary headless Chromium Mobile (Android Pixel 8 + ANGLE/SwiftShader) smoke check
+    without remote debugging so Chromium/ANGLE shader compilation, WebGL context health, bounded
+    mobile startup audio fetching, and mobile viewport rendering are verified alongside Firefox."""
+    chrome_bin = (
+        shutil.which("google-chrome")
+        or shutil.which("chromium")
+        or shutil.which("chromium-browser")
+    )
+    if not chrome_bin:
+        print("[SKIP] Secondary Chromium Mobile ANGLE smoke check skipped (no chrome/chromium binary found)")
+        return
+
+    audio_requests: list[str] = []
+    total_requests: list[str] = []
+
+    class CountingHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            super().__init__(*args, directory=str(DIST_DIR), **kwargs)  # type: ignore[arg-type]
+
+        def log_message(self, format: str, *args: object) -> None:
+            msg = format % args
+            total_requests.append(msg)
+            if "/audio/" in msg:
+                audio_requests.append(msg)
+
+    port = pick_free_port()
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), CountingHandler)
+    srv_thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    srv_thread.start()
+
+    mobile_chrome_ua = (
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0.0.0 Mobile Safari/537.36"
+    )
+    shot_path = SHOT_DIR / "16c_mobile_chrome_angle_390x844.png"
+    shot_path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        chrome_bin,
+        "--headless=new",
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--use-gl=angle",
+        "--use-angle=swiftshader",
+        "--enable-unsafe-swiftshader",
+        "--window-size=390,844",
+        f"--user-agent={mobile_chrome_ua}",
+        "--virtual-time-budget=4500",
+        f"--screenshot={shot_path}",
+        "--dump-dom",
+        f"http://127.0.0.1:{port}/index.html",
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
+    finally:
+        srv.shutdown()
+
+    assert proc.returncode == 0, (
+        f"Headless Chromium Mobile exited with code {proc.returncode}: {proc.stderr[-600:]}"
+    )
+
+    dom = proc.stdout
+    bad_stderr: list[str] = []
+    for line in proc.stderr.splitlines():
+        low = line.lower()
+        # Ignore benign Linux desktop portal DBus warnings unrelated to browser/WebGL runtime
+        if "dbus/object_proxy.cc" in low or "org.freedesktop.portal" in low:
+            continue
+        if (
+            "console" in low
+            or "uncaught" in low
+            or "webglcontextlost" in low
+            or "shader" in low
+            or "gl_error" in low
+            or "invalid_operation" in low
+        ):
+            bad_stderr.append(line.strip())
+
+    assert bad_stderr == [], f"Chromium Mobile ANGLE console/WebGL errors detected: {bad_stderr}"
+    assert "is-mobile" in dom, "Chromium Mobile DOM missing body.is-mobile class!"
+    assert 'id="webgl-error" class="webgl-error" hidden' in dom, (
+        "Chromium Mobile displayed the WebGL fallback error banner!"
+    )
+    assert 'id="btn-visitor-menu"' in dom, "Chromium Mobile DOM missing discreet mobile visitor menu button!"
+    assert len(audio_requests) <= 14, (
+        f"Chromium Mobile startup audio burst exceeded mobile cap (<= 14): got {len(audio_requests)}"
+    )
+
+    mean_val, std_val = assert_non_blank_screenshot(shot_path)
+    print(
+        f"[PASS] 16c_mobile_chrome_angle_390x844.png (Chromium Mobile Android ANGLE smoke, "
+        f"audio_reqs={len(audio_requests)}, zero console/WebGL errors) rendered "
+        f"(mean={mean_val:.1f}, std={std_val:.1f})"
+    )
+
+
 if __name__ == "__main__":
+    if "--chromium-only" in sys.argv:
+        run_chromium_mobile_angle_smoke()
+        sys.exit(0)
     sys.exit(main())
