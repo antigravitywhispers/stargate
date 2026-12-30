@@ -76,7 +76,18 @@ body,
 .wormhole-transit-overlay.is-emerging {
   opacity: 0;
   transform: scale(1.16);
-  transition: opacity 0.72s cubic-bezier(0.22, 1, 0.36, 1), transform 0.72s ease-out;
+  transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.42s ease-out;
+}
+
+#app.is-in-wormhole .hud-panel,
+#app.is-in-wormhole .hud-bottom-bar {
+  opacity: 0.14;
+  transition: opacity 0.25s ease;
+}
+
+.hud-panel,
+.hud-bottom-bar {
+  transition: opacity 0.32s ease;
 }
 
 .sr-only {

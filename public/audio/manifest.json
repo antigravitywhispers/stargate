@@ -141,7 +141,7 @@
     },
     "gate_travel": {
       "file": "gate_travel.mp3",
-      "durationSec": 2.35,
+      "durationSec": 3.10,
       "loop": false,
       "source": "Authentic SG-1 Event Horizon step-through splash and wormhole transit whoosh"
     }

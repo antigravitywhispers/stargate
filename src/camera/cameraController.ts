@@ -27,6 +27,10 @@ export class CameraController {
   private readonly tmpForward = new THREE.Vector3();
   private readonly tmpRight = new THREE.Vector3();
   private readonly tmpMove = new THREE.Vector3();
+  private readonly tmpDesiredVel = new THREE.Vector3();
+  private readonly tmpNextPos = new THREE.Vector3();
+  private readonly tmpAppliedDelta = new THREE.Vector3();
+  private readonly velocity = new THREE.Vector3();
 
   private readonly onPresetChange?: (presetId: string | null) => void;
   private bounds: EnvironmentCameraBounds;
@@ -59,7 +63,8 @@ export class CameraController {
     };
     this.controls.minDistance = 0.85;
     this.controls.maxDistance = bounds.maxRadius;
-    this.controls.maxPolarAngle = Math.PI * 0.495;
+    // Allow full upward look-around (stars, Chevron 7, pyramids) while terrain clamp keeps camera above ground
+    this.controls.maxPolarAngle = Math.PI * 0.88;
 
     for (const p of presets) {
       this.presets.set(p.id, p);
@@ -107,6 +112,7 @@ export class CameraController {
     target: readonly [number, number, number],
   ): void {
     this.transition = null;
+    this.velocity.set(0, 0, 0);
     this.camera.position.set(pos[0], pos[1], pos[2]);
     this.controls.target.set(target[0], target[1], target[2]);
     this.controls.update();
@@ -118,23 +124,24 @@ export class CameraController {
 
   /**
    * Places the camera right at the shimmering front threshold of the destination Stargate
-   * looking outward into the new world, then smoothly steps/glides forward off the platform.
+   * looking outward into the new world, then takes a short natural step forward onto the gate platform.
    */
   public emergeFromGate(
     gateGroup: THREE.Object3D,
     entryLocalX: number,
     entryLocalY: number,
-    duration = 1.15,
+    duration = 0.65,
   ): void {
     gateGroup.updateMatrixWorld(true);
-    const clampedX = THREE.MathUtils.clamp(entryLocalX, -1.15, 1.15);
-    const startY = THREE.MathUtils.clamp(entryLocalY, 1.95, 3.45);
-    const endY = THREE.MathUtils.clamp(startY * 0.4 + 2.15 * 0.6, 1.95, 2.55);
+    this.velocity.set(0, 0, 0);
+    const clampedX = THREE.MathUtils.clamp(entryLocalX, -1.05, 1.05);
+    const startY = THREE.MathUtils.clamp(entryLocalY, 1.85, 3.35);
+    const endY = THREE.MathUtils.clamp(startY * 0.45 + 2.1 * 0.55, 1.85, 2.55);
 
-    const startPos = gateGroup.localToWorld(new THREE.Vector3(clampedX, startY, 0.18));
-    const startTarget = gateGroup.localToWorld(new THREE.Vector3(clampedX * 0.45, startY - 0.24, 5.8));
-    const endPos = gateGroup.localToWorld(new THREE.Vector3(clampedX * 0.35, endY, 3.35));
-    const endTarget = gateGroup.localToWorld(new THREE.Vector3(clampedX * 0.15, endY - 0.34, 8.8));
+    const startPos = gateGroup.localToWorld(new THREE.Vector3(clampedX, startY, 0.22));
+    const startTarget = gateGroup.localToWorld(new THREE.Vector3(clampedX * 0.5, startY - 0.20, 5.8));
+    const endPos = gateGroup.localToWorld(new THREE.Vector3(clampedX * 0.65, endY, 1.55));
+    const endTarget = gateGroup.localToWorld(new THREE.Vector3(clampedX * 0.35, endY - 0.26, 6.8));
 
     this.camera.position.copy(startPos);
     this.controls.target.copy(startTarget);
@@ -172,12 +179,14 @@ export class CameraController {
 
   public clearKeys(): void {
     this.pressedKeys.clear();
+    this.velocity.set(0, 0, 0);
   }
 
   public applyPresetImmediate(id: string): void {
     const preset = this.presets.get(id);
     if (!preset) return;
     this.transition = null;
+    this.velocity.set(0, 0, 0);
     this.camera.position.set(...preset.position);
     this.controls.target.set(...preset.target);
     this.adjustForAspectRatio(preset);
@@ -189,6 +198,7 @@ export class CameraController {
   public goToPreset(id: string, duration = 0.85): void {
     const preset = this.presets.get(id);
     if (!preset) return;
+    this.velocity.set(0, 0, 0);
 
     const endPos = new THREE.Vector3(...preset.position);
     const endTarget = new THREE.Vector3(...preset.target);
@@ -225,6 +235,7 @@ export class CameraController {
 
   public update(dt: number): void {
     if (this.transition) {
+      this.velocity.set(0, 0, 0);
       this.transition.elapsed += dt;
       const u = Math.min(1, this.transition.elapsed / this.transition.duration);
       const eased = 1 - Math.pow(1 - u, 3);
@@ -233,58 +244,84 @@ export class CameraController {
       if (u >= 1) {
         this.transition = null;
       }
-    } else if (this.pressedKeys.size > 0) {
-      const speed = (this.pressedKeys.has('ShiftLeft') || this.pressedKeys.has('ShiftRight') ? 10.5 : 5.2) * dt;
-
-      this.camera.getWorldDirection(this.tmpForward);
-      this.tmpForward.y = 0;
-      if (this.tmpForward.lengthSq() > 0.0001) this.tmpForward.normalize();
-      this.tmpRight.crossVectors(this.tmpForward, THREE.Object3D.DEFAULT_UP).normalize();
-
+    } else {
+      // Full 3D WASD / Arrow / Space / Q / E / C flight & walk movement with smooth velocity damping
       this.tmpMove.set(0, 0, 0);
-      if (this.pressedKeys.has('KeyW') || this.pressedKeys.has('ArrowUp')) this.tmpMove.add(this.tmpForward);
-      if (this.pressedKeys.has('KeyS') || this.pressedKeys.has('ArrowDown')) this.tmpMove.sub(this.tmpForward);
-      if (this.pressedKeys.has('KeyD') || this.pressedKeys.has('ArrowRight')) this.tmpMove.add(this.tmpRight);
-      if (this.pressedKeys.has('KeyA') || this.pressedKeys.has('ArrowLeft')) this.tmpMove.sub(this.tmpRight);
-      if (this.pressedKeys.has('KeyE')) this.tmpMove.y += 0.85;
-      if (this.pressedKeys.has('KeyQ')) this.tmpMove.y -= 0.85;
+      if (this.pressedKeys.size > 0) {
+        this.camera.getWorldDirection(this.tmpForward);
+        if (this.tmpForward.lengthSq() > 0.0001) this.tmpForward.normalize();
+        this.tmpRight.crossVectors(this.tmpForward, THREE.Object3D.DEFAULT_UP);
+        if (this.tmpRight.lengthSq() > 0.0001) {
+          this.tmpRight.normalize();
+        } else {
+          this.tmpRight.set(1, 0, 0);
+        }
+
+        if (this.pressedKeys.has('KeyW') || this.pressedKeys.has('ArrowUp')) this.tmpMove.add(this.tmpForward);
+        if (this.pressedKeys.has('KeyS') || this.pressedKeys.has('ArrowDown')) this.tmpMove.sub(this.tmpForward);
+        if (this.pressedKeys.has('KeyD') || this.pressedKeys.has('ArrowRight')) this.tmpMove.add(this.tmpRight);
+        if (this.pressedKeys.has('KeyA') || this.pressedKeys.has('ArrowLeft')) this.tmpMove.sub(this.tmpRight);
+        if (this.pressedKeys.has('KeyE') || this.pressedKeys.has('Space')) this.tmpMove.y += 1.0;
+        if (this.pressedKeys.has('KeyQ') || this.pressedKeys.has('KeyC')) this.tmpMove.y -= 1.0;
+      }
+
+      const sprint = this.pressedKeys.has('ShiftLeft') || this.pressedKeys.has('ShiftRight');
+      const maxSpeed = sprint ? 11.5 : 5.8;
 
       if (this.tmpMove.lengthSq() > 0.0001) {
-        this.tmpMove.normalize().multiplyScalar(speed);
-        this.camera.position.add(this.tmpMove);
-        this.controls.target.add(this.tmpMove);
+        this.tmpDesiredVel.copy(this.tmpMove).normalize().multiplyScalar(maxSpeed);
+        const accelBlend = 1 - Math.exp(-13 * dt);
+        this.velocity.lerp(this.tmpDesiredVel, accelBlend);
+      } else {
+        const decelBlend = 1 - Math.exp(-11 * dt);
+        this.velocity.lerp(this.tmpDesiredVel.set(0, 0, 0), decelBlend);
+        if (this.velocity.lengthSq() < 0.0004) {
+          this.velocity.set(0, 0, 0);
+        }
+      }
+
+      if (this.velocity.lengthSq() > 0.0001) {
+        this.tmpNextPos.copy(this.camera.position).addScaledVector(this.velocity, dt);
+        this.clampPositionToBounds(this.tmpNextPos);
+        this.tmpAppliedDelta.subVectors(this.tmpNextPos, this.camera.position);
+        this.camera.position.add(this.tmpAppliedDelta);
+        this.controls.target.add(this.tmpAppliedDelta);
       }
     }
 
-    // Prevent camera from clipping below terrain or escaping the active environment bounds
-    if (this.bounds.minX !== undefined) {
-      this.camera.position.x = Math.max(this.bounds.minX, this.camera.position.x);
-    }
-    if (this.bounds.maxX !== undefined) {
-      this.camera.position.x = Math.min(this.bounds.maxX, this.camera.position.x);
-    }
-    if (this.bounds.minZ !== undefined) {
-      this.camera.position.z = Math.max(this.bounds.minZ, this.camera.position.z);
-    }
-    if (this.bounds.maxZ !== undefined) {
-      this.camera.position.z = Math.min(this.bounds.maxZ, this.camera.position.z);
-    }
-
-    const rDist = Math.hypot(this.camera.position.x, this.camera.position.z);
-    if (rDist > this.bounds.maxRadius) {
-      const s = this.bounds.maxRadius / rDist;
-      this.camera.position.x *= s;
-      this.camera.position.z *= s;
-    }
-
-    const groundY = this.sampleGroundHeight(this.camera.position.x, this.camera.position.z);
-    if (this.camera.position.y < groundY + 0.55) {
-      this.camera.position.y = groundY + 0.55;
-    }
-    if (this.camera.position.y > this.bounds.maxY) {
-      this.camera.position.y = this.bounds.maxY;
-    }
+    // Enforce bounds even after orbit/zoom/pan gestures
+    this.clampPositionToBounds(this.camera.position);
 
     this.controls.update();
+  }
+
+  private clampPositionToBounds(pos: THREE.Vector3): void {
+    if (this.bounds.minX !== undefined) {
+      pos.x = Math.max(this.bounds.minX, pos.x);
+    }
+    if (this.bounds.maxX !== undefined) {
+      pos.x = Math.min(this.bounds.maxX, pos.x);
+    }
+    if (this.bounds.minZ !== undefined) {
+      pos.z = Math.max(this.bounds.minZ, pos.z);
+    }
+    if (this.bounds.maxZ !== undefined) {
+      pos.z = Math.min(this.bounds.maxZ, pos.z);
+    }
+
+    const rDist = Math.hypot(pos.x, pos.z);
+    if (rDist > this.bounds.maxRadius) {
+      const s = this.bounds.maxRadius / rDist;
+      pos.x *= s;
+      pos.z *= s;
+    }
+
+    const groundY = this.sampleGroundHeight(pos.x, pos.z);
+    if (pos.y < groundY + 0.55) {
+      pos.y = groundY + 0.55;
+    }
+    if (pos.y > this.bounds.maxY) {
+      pos.y = this.bounds.maxY;
+    }
   }
 }

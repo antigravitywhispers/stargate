@@ -6,18 +6,24 @@ import { createProceduralTextures } from './scene/textures';
 import { STARGATE_CENTER_Y, STARGATE_INNER_RADIUS, StargateModel } from './scene/stargate';
 import { DhdModel, type DhdInteractiveHit } from './scene/dhd';
 import { StargateVfx, type KawooshMode } from './scene/vfx';
+import { WormholeTunnelScene } from './scene/wormholeTunnel';
 import { StargateIris } from './scene/iris';
 import { HolidayEasterEggManager, type EasterEggVisitorKind } from './scene/easterEggs';
 import { createEnvironments, type SceneEnvironment } from './scene/environments';
 import { StargateAudioEngine } from './audio/stargateAudio';
 import { DialController, type DialStateSnapshot } from './controller/dialController';
-import { chooseTransitDestination, detectEventHorizonCrossing } from './controller/wormholeTransit';
+import {
+  canTraverseWormhole,
+  chooseTransitDestination,
+  detectEventHorizonCrossing,
+  isSamePlaceAddress,
+} from './controller/wormholeTransit';
 import { CameraController } from './camera/cameraController';
 
 interface StargateDebugHandle {
   getState: () => DialStateSnapshot;
-  dialPreset: (id: string) => void;
-  forceKawoosh: () => void;
+  dialPreset: (id: string) => boolean;
+  forceKawoosh: () => boolean;
   setKawooshMode: (mode: KawooshMode) => void;
   getKawooshMode: () => KawooshMode;
   pressGlyph: (glyphId: number) => boolean;
@@ -28,6 +34,7 @@ interface StargateDebugHandle {
   getCameraPosition: () => [number, number, number];
   getCameraTarget: () => [number, number, number];
   isWormholeTransiting: () => boolean;
+  isInWormholeTunnel: () => boolean;
   setEnvironment: (id: string) => boolean;
   getEnvironmentId: () => string;
   getEnvironmentIds: () => string[];
@@ -149,6 +156,8 @@ function bootstrap(): void {
   const vfx = new StargateVfx(textures);
   stargate.group.add(vfx.group);
 
+  const wormholeTunnel = new WormholeTunnelScene();
+
   const iris = new StargateIris(textures);
   stargate.group.add(iris.group);
 
@@ -215,6 +224,7 @@ function bootstrap(): void {
   const hoverReadout = document.getElementById('hover-readout')!;
   const hoverGlyphCanvas = document.getElementById('hover-glyph-canvas') as HTMLCanvasElement;
   const hoverGlyphLabel = document.getElementById('hover-glyph-label')!;
+  const appRoot = document.getElementById('app');
   const transitOverlay = document.getElementById('wormhole-transit-overlay');
   const camButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.cam-btn'));
 
@@ -235,13 +245,39 @@ function bootstrap(): void {
   }
 
   // Populate Quick-Dial canonical SG-1 addresses
+  const presetOptions = new Map<string, HTMLOptionElement>();
   for (const addr of CANONICAL_ADDRESSES) {
     const opt = document.createElement('option');
     opt.value = addr.id;
     opt.textContent = `${addr.name} — ${addr.subtitle}`;
     presetSelect.appendChild(opt);
+    presetOptions.set(addr.id, opt);
   }
   presetSelect.value = CANONICAL_ADDRESSES[0].id;
+
+  const syncPresetOptionsForEnvironment = (envId: string): void => {
+    for (const addr of CANONICAL_ADDRESSES) {
+      const opt = presetOptions.get(addr.id);
+      if (!opt) continue;
+      const samePlace = isSamePlaceAddress(envId, addr.id);
+      opt.disabled = samePlace;
+      opt.textContent = samePlace
+        ? `${addr.name} — Already here`
+        : `${addr.name} — ${addr.subtitle}`;
+    }
+    const currentSelected = CANONICAL_ADDRESSES.find((a) => a.id === presetSelect.value);
+    if (!currentSelected || isSamePlaceAddress(envId, currentSelected.id)) {
+      const fallback = CANONICAL_ADDRESSES.find((a) => !isSamePlaceAddress(envId, a.id));
+      if (fallback) {
+        presetSelect.value = fallback.id;
+      }
+    }
+  };
+  syncPresetOptionsForEnvironment(activeEnv.id);
+
+  presetSelect.addEventListener('change', () => {
+    presetSelect.blur();
+  });
 
   const renderHudState = (snap: DialStateSnapshot): void => {
     statusMessage.textContent = snap.statusMessage;
@@ -251,9 +287,15 @@ function bootstrap(): void {
     statusBadge.className = 'status-badge';
     if (snap.phase === 'ACTIVE') {
       statusBadge.classList.add('status-active');
-      statusBadge.textContent = snap.activeDestination
-        ? `ACTIVE · ${snap.activeDestination.toUpperCase()}`
-        : 'WORMHOLE ACTIVE';
+      if (snap.wormholeDirection === 'incoming') {
+        statusBadge.textContent = snap.activeDestination
+          ? `INCOMING · ${snap.activeDestination.toUpperCase()}`
+          : 'INCOMING WORMHOLE';
+      } else {
+        statusBadge.textContent = snap.activeDestination
+          ? `ACTIVE · ${snap.activeDestination.toUpperCase()}`
+          : 'WORMHOLE ACTIVE';
+      }
     } else if (snap.phase === 'KAWOOSH') {
       statusBadge.classList.add('status-active');
       statusBadge.textContent = 'KAWOOSH';
@@ -319,6 +361,7 @@ function bootstrap(): void {
     playIncomingAnnounce: () => audio.playIncomingAnnounce(),
     playIncomingWormhole: () => audio.playIncomingWormhole(),
     isIrisClosed: () => iris.isBlockingKawoosh(),
+    isSameWorldAddress: (addr) => isSamePlaceAddress(activeEnv.id, addr.id),
     startEventHorizonHum: () => audio.startEventHorizonHum(),
     stopEventHorizonHum: () => audio.stopEventHorizonHum(),
     playShutdown: () => audio.playShutdown(),
@@ -387,18 +430,36 @@ function bootstrap(): void {
   const tmpCamGateLocal = new THREE.Vector3();
   let transitInProgress = false;
   let transitCooldown = 0;
-  let transitSwapTimer: number | null = null;
-  let transitFinishTimer: number | null = null;
+  let oneWayHintCooldown = 0;
+  const transitTimers: number[] = [];
 
   const clearPendingTransitTimers = (): void => {
-    if (transitSwapTimer !== null) {
-      window.clearTimeout(transitSwapTimer);
-      transitSwapTimer = null;
+    while (transitTimers.length > 0) {
+      const id = transitTimers.pop()!;
+      window.clearTimeout(id);
     }
-    if (transitFinishTimer !== null) {
-      window.clearTimeout(transitFinishTimer);
-      transitFinishTimer = null;
-    }
+  };
+
+  const scheduleTransitStep = (fn: () => void, delayMs: number): void => {
+    const id = window.setTimeout(() => {
+      const idx = transitTimers.indexOf(id);
+      if (idx >= 0) transitTimers.splice(idx, 1);
+      fn();
+    }, delayMs);
+    transitTimers.push(id);
+  };
+
+  const triggerFlashIn = (): void => {
+    if (!transitOverlay) return;
+    transitOverlay.classList.remove('is-emerging');
+    void transitOverlay.offsetWidth;
+    transitOverlay.classList.add('is-entering');
+  };
+
+  const triggerFlashOut = (): void => {
+    if (!transitOverlay) return;
+    transitOverlay.classList.remove('is-entering');
+    transitOverlay.classList.add('is-emerging');
   };
 
   const switchEnvironment = (envId: string, options?: { skipCameraReset?: boolean }): boolean => {
@@ -406,6 +467,7 @@ function bootstrap(): void {
     if (!nextEnv) return false;
     const skipCameraReset = options?.skipCameraReset ?? false;
     if (nextEnv === activeEnv) {
+      syncPresetOptionsForEnvironment(activeEnv.id);
       if (!skipCameraReset) {
         prevCamGateLocal = null;
       }
@@ -423,6 +485,7 @@ function bootstrap(): void {
     syncHeroPropsForEnvironment(activeEnv);
 
     syncCameraPresetLabels(activeEnv);
+    syncPresetOptionsForEnvironment(activeEnv.id);
     cameraController.setEnvironmentConfig(
       activeEnv.cameraPresets,
       activeEnv.cameraBounds,
@@ -440,46 +503,60 @@ function bootstrap(): void {
     if (transitInProgress) return;
     const snap = dialController.getSnapshot();
     const envIds = environments.map((e) => e.id);
+    const originWorldName = activeEnv.name;
     const destEnvId = chooseTransitDestination(activeEnv.id, envIds, snap.activeDestination);
+    if (destEnvId === activeEnv.id) return;
 
     clearPendingTransitTimers();
     transitInProgress = true;
-    transitCooldown = 2.4;
+    transitCooldown = 4.0;
     audio.playGateTravel();
+    triggerFlashIn();
+    statusMessage.textContent = 'Transiting wormhole…';
 
-    if (transitOverlay) {
-      transitOverlay.classList.remove('is-emerging');
-      // Force layout flush so rapid consecutive transits re-trigger the enter transition cleanly
-      void transitOverlay.offsetWidth;
-      transitOverlay.classList.add('is-entering');
-    }
+    // 1. Enter 3D cylindrical wormhole energy tunnel + streaking stars right after entry splash
+    scheduleTransitStep(() => {
+      appRoot?.classList.add('is-in-wormhole');
+      wormholeTunnel.start(1.70);
+      triggerFlashOut();
+    }, 155);
 
-    transitSwapTimer = window.setTimeout(() => {
-      transitSwapTimer = null;
+    // 2. Midway through the tunnel (hidden behind the energy vortex), swap to destination planet
+    scheduleTransitStep(() => {
       easterEggs.clearImmediate();
       switchEnvironment(destEnvId, { skipCameraReset: true });
+      dialController.markArrivedIncoming(originWorldName, activeEnv.name);
+    }, 780);
+
+    // 3. Peak white-cyan flare as the far exit aperture rushes in
+    scheduleTransitStep(() => {
+      triggerFlashIn();
+    }, 1820);
+
+    // 4. Exit tunnel onto destination Stargate threshold (gentle short step forward, one-way incoming gate behind)
+    scheduleTransitStep(() => {
+      wormholeTunnel.stop();
+      appRoot?.classList.remove('is-in-wormhole');
       vfx.triggerTransitRipple();
-      cameraController.emergeFromGate(stargate.group, entryLocalX, entryLocalY, 1.15);
+      cameraController.emergeFromGate(stargate.group, entryLocalX, entryLocalY, 0.65);
 
       stargate.group.updateMatrixWorld(true);
       prevCamGateLocal = stargate.group.worldToLocal(camera.position.clone());
-      statusMessage.textContent = `Stepped through the Stargate — arrived at ${activeEnv.name}!`;
+      triggerFlashOut();
+    }, 1975);
 
-      if (transitOverlay) {
-        transitOverlay.classList.remove('is-entering');
-        transitOverlay.classList.add('is-emerging');
-      }
-
-      transitFinishTimer = window.setTimeout(() => {
-        transitFinishTimer = null;
-        transitInProgress = false;
-        transitOverlay?.classList.remove('is-emerging');
-      }, 740);
-    }, 165);
+    // 5. Clear transit state after exit flash dissipates
+    scheduleTransitStep(() => {
+      transitInProgress = false;
+      transitOverlay?.classList.remove('is-emerging');
+    }, 2440);
   };
 
   if (sceneSelect) {
     sceneSelect.addEventListener('change', () => {
+      if (dialController.getSnapshot().phase !== 'IDLE') {
+        dialController.resetImmediate();
+      }
       switchEnvironment(sceneSelect.value);
       sceneSelect.blur();
     });
@@ -623,6 +700,7 @@ function bootstrap(): void {
     if (addr) {
       dialController.dialPresetAddress(addr);
     }
+    btnDialPreset.blur();
   });
 
   const syncKawooshModeUi = (): void => {
@@ -638,6 +716,7 @@ function bootstrap(): void {
       const next: KawooshMode = vfx.getKawooshMode() === 'classic' ? 'sdf' : 'classic';
       vfx.setKawooshMode(next);
       syncKawooshModeUi();
+      btnKawooshMode.blur();
     });
   }
 
@@ -645,11 +724,13 @@ function bootstrap(): void {
     audio.unlock();
     const addr = CANONICAL_ADDRESSES.find((a) => a.id === presetSelect.value);
     dialController.forceKawoosh(addr);
+    btnKawoosh.blur();
   });
 
   if (btnIris) {
     btnIris.addEventListener('click', () => {
       toggleIris();
+      btnIris.blur();
     });
   }
 
@@ -657,30 +738,62 @@ function bootstrap(): void {
     audio.unlock();
     easterEggs.clearImmediate();
     dialController.abortOrClose();
+    btnShutdown.blur();
   });
 
   btnMute.addEventListener('click', () => {
     const muted = audio.toggleMute();
     btnMute.setAttribute('aria-pressed', muted ? 'true' : 'false');
     muteIcon.textContent = muted ? '🔇' : '🔊';
+    btnMute.blur();
   });
 
   btnHelp.addEventListener('click', () => {
     const open = helpDrawer.hidden;
     helpDrawer.hidden = !open;
     btnHelp.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btnHelp.blur();
   });
 
   for (const btn of camButtons) {
     btn.addEventListener('click', () => {
       const id = btn.dataset.preset;
       if (id) cameraController.goToPreset(id);
+      btn.blur();
     });
   }
 
   window.addEventListener('keydown', (e) => {
-    const tag = (e.target as HTMLElement | null)?.tagName;
-    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    const targetEl = e.target as HTMLElement | null;
+    const tag = targetEl?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (tag === 'SELECT') {
+      // Allow immediate WASD/Space flight even if a dropdown still held focus
+      if (
+        e.code === 'KeyW' ||
+        e.code === 'KeyA' ||
+        e.code === 'KeyS' ||
+        e.code === 'KeyD' ||
+        e.code === 'KeyQ' ||
+        e.code === 'KeyE' ||
+        e.code === 'KeyC' ||
+        e.code === 'Space'
+      ) {
+        targetEl?.blur();
+      } else {
+        return;
+      }
+    }
+
+    if (
+      e.code === 'Space' ||
+      e.code === 'ArrowUp' ||
+      e.code === 'ArrowDown' ||
+      e.code === 'ArrowLeft' ||
+      e.code === 'ArrowRight'
+    ) {
+      e.preventDefault();
+    }
 
     if (e.code === 'Digit1') cameraController.goToPreset('dhd');
     else if (e.code === 'Digit2') cameraController.goToPreset('front');
@@ -750,11 +863,11 @@ function bootstrap(): void {
     getState: () => dialController.getSnapshot(),
     dialPreset: (id: string) => {
       const addr = CANONICAL_ADDRESSES.find((a) => a.id === id);
-      if (addr) dialController.dialPresetAddress(addr);
+      return addr ? dialController.dialPresetAddress(addr) : false;
     },
     forceKawoosh: () => {
       const addr = CANONICAL_ADDRESSES.find((a) => a.id === presetSelect.value);
-      dialController.forceKawoosh(addr);
+      return dialController.forceKawoosh(addr);
     },
     setKawooshMode: (mode: KawooshMode) => {
       vfx.setKawooshMode(mode);
@@ -782,6 +895,7 @@ function bootstrap(): void {
       cameraController.controls.target.z,
     ],
     isWormholeTransiting: () => transitInProgress,
+    isInWormholeTunnel: () => wormholeTunnel.isActive(),
     setEnvironment: (id: string) => switchEnvironment(id),
     getEnvironmentId: () => activeEnv.id,
     getEnvironmentIds: () => environments.map((e) => e.id),
@@ -825,6 +939,14 @@ function bootstrap(): void {
     if (transitCooldown > 0) {
       transitCooldown = Math.max(0, transitCooldown - rawDt);
     }
+    if (oneWayHintCooldown > 0) {
+      oneWayHintCooldown = Math.max(0, oneWayHintCooldown - rawDt);
+    }
+
+    if (wormholeTunnel.isActive()) {
+      wormholeTunnel.render(renderer, camera.aspect, rawDt);
+      return;
+    }
 
     stargate.group.updateMatrixWorld(true);
     stargate.group.worldToLocal(tmpCamGateLocal.copy(camera.position));
@@ -844,7 +966,13 @@ function bootstrap(): void {
           STARGATE_INNER_RADIUS,
         );
         if (crossing.crossed) {
-          beginWormholeTransit(crossing.entryX, crossing.entryY);
+          if (canTraverseWormhole(snap.phase, snap.wormholeDirection, iris.isBlockingKawoosh())) {
+            beginWormholeTransit(crossing.entryX, crossing.entryY);
+          } else if (snap.wormholeDirection === 'incoming' && oneWayHintCooldown <= 0) {
+            oneWayHintCooldown = 2.2;
+            statusMessage.textContent =
+              'Wormholes are one-way! Close this incoming gate and dial out from this world to travel.';
+          }
         }
       }
     }
@@ -875,6 +1003,7 @@ function bootstrap(): void {
   window.setTimeout(() => {
     try {
       vfx.prewarm(renderer, scene, camera, !isMobile);
+      wormholeTunnel.prewarm(renderer);
     } catch {
       // Ignore optional prewarm errors on restricted mobile drivers
     }

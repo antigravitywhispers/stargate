@@ -658,11 +658,48 @@ def main() -> int:
             client.execute_js("window.__stargateApp.closeOrAbort();")
             time.sleep(0.25)
 
-        # 11. Verify Wormhole Transit: flying camera through ACTIVE Event Horizon changes scene & emerges from gate!
-        # 11A. Dialing Abydos from Snowy Forest -> MUST arrive in 'abydos-desert', emerging outward along +Z!
+        # 11. Verify Full 3D WASD Movement + 3D Wormhole Tunnel + Gentle Emergence + One-Way & Same-Place Guards!
+        # 11A. Full 3D WASD + Space flight works smoothly even if a HUD <select> previously had focus!
         client.execute_js(
             """
             window.__stargateApp.setEnvironment('snowy-forest');
+            window.__stargateApp.setCameraPreset('dhd');
+            document.getElementById('preset-select').focus();
+            """
+        )
+        time.sleep(0.12)
+        pos_before_wasd = client.execute_js("return window.__stargateApp.getCameraPosition();")
+        client.execute_js(
+            """
+            const down = (code) => window.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true }));
+            down('KeyW');
+            down('KeyD');
+            down('Space');
+            """
+        )
+        time.sleep(0.55)
+        client.execute_js(
+            """
+            const up = (code) => window.dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true }));
+            up('KeyW');
+            up('KeyD');
+            up('Space');
+            """
+        )
+        pos_after_wasd = client.execute_js("return window.__stargateApp.getCameraPosition();")
+        dx_wasd = abs(pos_after_wasd[0] - pos_before_wasd[0])
+        dy_wasd = pos_after_wasd[1] - pos_before_wasd[1]
+        dz_wasd = pos_before_wasd[2] - pos_after_wasd[2]
+        assert dx_wasd > 0.35 and dy_wasd > 0.25 and dz_wasd > 0.35, (
+            f"Full 3D WASD + Space should move camera along X/Y/Z cleanly: before={pos_before_wasd}, after={pos_after_wasd}"
+        )
+        print(
+            f"[PASS] Full 3D WASD + Space flight verified (dx={dx_wasd:.2f}m, dy={dy_wasd:.2f}m, dz={dz_wasd:.2f}m)"
+        )
+
+        # 11B. Dialing Abydos from Snowy Forest -> 3D Wormhole Tunnel -> arrives in 'abydos-desert' with short emergence!
+        client.execute_js(
+            """
             window.__stargateApp.setIrisClosed(false);
             window.__stargateApp.setSpeedMultiplier(10.0);
             document.getElementById('preset-select').value = 'abydos';
@@ -674,16 +711,34 @@ def main() -> int:
             if client.execute_js("return window.__stargateApp.getState().phase;") == "ACTIVE":
                 break
             time.sleep(0.06)
-        assert client.execute_js("return window.__stargateApp.getState().phase;") == "ACTIVE", (
-            "Abydos wormhole did not reach ACTIVE before transit test!"
+        st_out = client.execute_js("return window.__stargateApp.getState();")
+        assert st_out["phase"] == "ACTIVE" and st_out["wormholeDirection"] == "outgoing", (
+            f"Expected ACTIVE outgoing Abydos wormhole before transit, got {st_out}"
         )
         client.execute_js("window.__stargateApp.setSpeedMultiplier(1.0);")
-        # Position camera right in front of the active Event Horizon, then step straight through z=0!
         client.execute_js("window.__stargateApp.setCameraPose([0.0, 3.05, 1.4], [0.0, 2.9, -4.0]);")
         time.sleep(0.18)
         client.execute_js("window.__stargateApp.setCameraPose([0.0, 3.05, -0.5], [0.0, 2.9, -5.5]);")
 
-        deadline = time.time() + 5.0
+        # Wait to enter the 3D cylindrical wormhole travel tunnel & capture mid-flight proof screenshot!
+        saw_tunnel = False
+        deadline = time.time() + 3.0
+        while time.time() < deadline:
+            if client.execute_js("return window.__stargateApp.isInWormholeTunnel();"):
+                saw_tunnel = True
+                time.sleep(0.45)  # Past entry flash, right inside the glowing energy cylinder + warp stars
+                s17a = SHOT_DIR / "17a_wormhole_tunnel.png"
+                client.screenshot(s17a)
+                m17a, std17a = assert_non_blank_screenshot(s17a)
+                print(
+                    f"[PASS] 17a_wormhole_tunnel.png (3D cylindrical energy tunnel + warp stars) rendered "
+                    f"(mean={m17a:.1f}, std={std17a:.1f})"
+                )
+                break
+            time.sleep(0.04)
+        assert saw_tunnel, "Never entered the 3D wormhole travel tunnel scene!"
+
+        deadline = time.time() + 6.0
         while time.time() < deadline:
             if (
                 client.execute_js("return window.__stargateApp.getEnvironmentId();") == "abydos-desert"
@@ -694,31 +749,65 @@ def main() -> int:
         assert client.execute_js("return window.__stargateApp.getEnvironmentId();") == "abydos-desert", (
             "Passing through Abydos Event Horizon should switch scene to abydos-desert!"
         )
-        time.sleep(0.75)  # Let emergence glide finish stepping out of the Abydos gate
+        time.sleep(0.45)
         emerge_pos = client.execute_js("return window.__stargateApp.getCameraPosition();")
         emerge_target = client.execute_js("return window.__stargateApp.getCameraTarget();")
-        assert emerge_pos[2] > 1.8 and emerge_target[2] > emerge_pos[2] + 2.0, (
-            f"Camera should emerge cleanly out front (+Z) facing into Abydos Desert, got pos={emerge_pos}, target={emerge_target}"
+        # Gentle short step forward onto the gate platform (not pushed far across the clearing!)
+        assert 0.85 < emerge_pos[2] < 2.25 and emerge_target[2] > emerge_pos[2] + 2.0, (
+            f"Camera should emerge gently near gate threshold (0.85 < z < 2.25), got pos={emerge_pos}, target={emerge_target}"
         )
-        assert client.execute_js("return window.__stargateApp.getState().phase;") == "ACTIVE", (
-            "Wormhole should remain ACTIVE behind camera after emerging!"
+        st_arrived = client.execute_js("return window.__stargateApp.getState();")
+        assert st_arrived["phase"] == "ACTIVE" and st_arrived["wormholeDirection"] == "incoming", (
+            f"Destination gate should be an ACTIVE one-way incoming wormhole, got {st_arrived}"
         )
-        s17 = SHOT_DIR / "17_wormhole_transit_abydos.png"
-        client.screenshot(s17)
-        m17, std17 = assert_non_blank_screenshot(s17)
+        s17b = SHOT_DIR / "17b_wormhole_transit_abydos.png"
+        client.screenshot(s17b)
+        m17b, std17b = assert_non_blank_screenshot(s17b)
         print(
-            f"[PASS] 17_wormhole_transit_abydos.png (Abydos transit -> abydos-desert, "
-            f"emerged pos={[round(v, 2) for v in emerge_pos]} -> target={[round(v, 2) for v in emerge_target]}) "
-            f"(mean={m17:.1f}, std={std17:.1f})"
+            f"[PASS] 17b_wormhole_transit_abydos.png (gentle emergence pos={[round(v, 2) for v in emerge_pos]} "
+            f"-> target={[round(v, 2) for v in emerge_target]}, direction=incoming) (mean={m17b:.1f}, std={std17b:.1f})"
         )
 
-        # 11B. Non-Abydos address (Chulak) from abydos-desert -> MUST randomly pick a different world!
+        # 11C. One-Way Enforcement: walking BACK through the incoming Event Horizon must NOT travel back!
+        time.sleep(2.4)  # Clear any transit cooldown so only one-way physics prevents return
+        client.execute_js("window.__stargateApp.setCameraPose([0.0, 2.8, 1.1], [0.0, 2.7, -4.0]);")
+        time.sleep(0.16)
+        client.execute_js("window.__stargateApp.setCameraPose([0.0, 2.8, -0.6], [0.0, 2.7, -5.5]);")
+        time.sleep(0.35)
+        assert client.execute_js("return window.__stargateApp.getEnvironmentId();") == "abydos-desert", (
+            "One-way wormhole violated: walking back into incoming gate changed environment!"
+        )
+        assert client.execute_js("return window.__stargateApp.isWormholeTransiting();") is False, (
+            "One-way wormhole violated: transit started on incoming gate!"
+        )
+        one_way_msg = str(client.execute_js("return document.getElementById('status-message').textContent;"))
+        assert "one-way" in one_way_msg.lower(), f"Expected one-way status hint, got: {one_way_msg}"
+        print(f"[PASS] One-way incoming wormhole blocked return transit ('{one_way_msg}')")
+
+        # 11D. Same-Place Dialing Disallowed: cannot dial Abydos while already on Abydos Desert!
         client.execute_js("window.__stargateApp.closeOrAbort(); window.__stargateApp.setSpeedMultiplier(10.0);")
         deadline = time.time() + 5.0
         while time.time() < deadline:
             if client.execute_js("return window.__stargateApp.getState().phase;") == "IDLE":
                 break
             time.sleep(0.05)
+        abydos_opt_disabled = client.execute_js(
+            "return document.querySelector('#preset-select option[value=\"abydos\"]').disabled;"
+        )
+        assert abydos_opt_disabled is True, "Abydos preset option should be disabled while in Abydos Desert!"
+        dial_same_ok = client.execute_js("return window.__stargateApp.dialPreset('abydos');")
+        assert dial_same_ok is False, "dialPreset('abydos') must be rejected while already in Abydos Desert!"
+        assert client.execute_js("return window.__stargateApp.getState().phase;") == "ABORTING", (
+            "Same-place dial should immediately abort with dial-fail feedback!"
+        )
+        deadline = time.time() + 4.0
+        while time.time() < deadline:
+            if client.execute_js("return window.__stargateApp.getState().phase;") == "IDLE":
+                break
+            time.sleep(0.05)
+        print("[PASS] Same-place dialing (Abydos from Abydos Desert) cleanly disabled and rejected!")
+
+        # 11E. Non-Abydos address (Chulak) from abydos-desert -> MUST randomly arrive in a different world!
         client.execute_js(
             """
             document.getElementById('preset-select').value = 'chulak';
@@ -731,22 +820,20 @@ def main() -> int:
                 break
             time.sleep(0.06)
         client.execute_js("window.__stargateApp.setSpeedMultiplier(1.0);")
-        # Wait out remaining transit cooldown (~2.4s total from previous transit)
-        time.sleep(1.5)
         client.execute_js("window.__stargateApp.setCameraPose([0.0, 3.05, 1.4], [0.0, 2.9, -4.0]);")
         time.sleep(0.18)
         client.execute_js("window.__stargateApp.setCameraPose([0.0, 3.05, -0.5], [0.0, 2.9, -5.5]);")
-        deadline = time.time() + 5.0
+        deadline = time.time() + 6.0
         arrived_env = "abydos-desert"
         while time.time() < deadline:
             arrived_env = client.execute_js("return window.__stargateApp.getEnvironmentId();")
-            if arrived_env != "abydos-desert":
+            if arrived_env != "abydos-desert" and not client.execute_js("return window.__stargateApp.isWormholeTransiting();"):
                 break
             time.sleep(0.08)
         assert arrived_env != "abydos-desert", (
             "Passing through non-Abydos Event Horizon should randomly switch to a different world!"
         )
-        print(f"[PASS] Non-Abydos (Chulak) wormhole transit randomly arrived at '{arrived_env}'!")
+        print(f"[PASS] Non-Abydos (Chulak) wormhole transit randomly arrived at '{arrived_env}' (never same world)!")
         client.execute_js("window.__stargateApp.closeOrAbort();")
         time.sleep(0.25)
 

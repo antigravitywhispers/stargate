@@ -10,6 +10,8 @@ export type GatePhase =
   | 'SHUTTING_DOWN'
   | 'ABORTING';
 
+export type WormholeDirection = 'none' | 'outgoing' | 'incoming';
+
 export interface DialControllerHooks {
   getRingAngle: () => number;
   getRingAngleForGlyph: (glyphId: number) => number;
@@ -36,6 +38,7 @@ export interface DialControllerHooks {
   playIncomingAnnounce?: () => void;
   playIncomingWormhole?: () => void;
   isIrisClosed?: () => boolean;
+  isSameWorldAddress?: (address: GateAddress) => boolean;
   startEventHorizonHum: () => void;
   stopEventHorizonHum: () => void;
   playShutdown: () => void;
@@ -45,6 +48,7 @@ export interface DialControllerHooks {
 
 export interface DialStateSnapshot {
   phase: GatePhase;
+  wormholeDirection: WormholeDirection;
   dialedGlyphs: readonly number[];
   lockedCount: number;
   currentTargetGlyph: number | null;
@@ -87,6 +91,7 @@ export function computeSpinDelta(
  */
 export class DialController {
   private phase: GatePhase = 'IDLE';
+  private wormholeDirection: WormholeDirection = 'none';
   private readonly dialedGlyphs: number[] = [];
   private readonly pendingQueue: number[] = [];
   private lockedCount = 0;
@@ -126,6 +131,7 @@ export class DialController {
   public getSnapshot(): DialStateSnapshot {
     return {
       phase: this.phase,
+      wormholeDirection: this.wormholeDirection,
       dialedGlyphs: [...this.dialedGlyphs],
       lockedCount: this.lockedCount,
       currentTargetGlyph: this.currentGlyph,
@@ -238,20 +244,29 @@ export class DialController {
    * Auto-dials a canonical 7-symbol SG-1 address by pressing each DHD key in sequence
    * so the user watches the keys illuminate, ring spin, chevrons lock, and kawoosh erupt!
    */
-  public dialPresetAddress(address: GateAddress): void {
+  public dialPresetAddress(address: GateAddress): boolean {
+    if (this.hooks.isSameWorldAddress?.(address)) {
+      this.abortDial(`Cannot dial ${address.name} — you are already on that world!`);
+      return false;
+    }
     this.resetImmediate();
     this.autoDialQueue = [...address.glyphs];
     this.autoDialCommitOrigin = true;
     this.autoDialDelay = 0.08;
     this.statusMessage = `Dialing ${address.name} (${address.subtitle})…`;
     this.emitState();
+    return true;
   }
 
   /**
    * Rapidly flashes/locks all 7 chevrons (~2.7s cascade) and then erupts into the unstable
    * vortex ("kawoosh") so users can inspect gate activation without waiting for a full spin dial.
    */
-  public forceKawoosh(address?: GateAddress): void {
+  public forceKawoosh(address?: GateAddress): boolean {
+    if (address && this.hooks.isSameWorldAddress?.(address)) {
+      this.abortDial(`Cannot dial ${address.name} — you are already on that world!`);
+      return false;
+    }
     this.resetImmediate();
     const coords = address ? [...address.glyphs, address.origin] : [27, 7, 15, 32, 12, 30, 1];
     for (const gId of coords) {
@@ -264,10 +279,12 @@ export class DialController {
     this.lockedCount = 0;
     this.cascadeLitCount = 0;
     this.cascadeIncomingLabel = null;
+    this.wormholeDirection = 'outgoing';
     this.phase = 'CHEVRON_CASCADE';
     this.phaseElapsed = 0;
     this.statusMessage = 'Powering chevrons for rapid activation…';
     this.emitState();
+    return true;
   }
 
   /**
@@ -285,10 +302,23 @@ export class DialController {
     this.cascadeLitCount = 0;
     this.cascadeIncomingLabel = originLabel;
     this.activeDestination = originLabel;
+    this.wormholeDirection = 'incoming';
     this.phase = 'CHEVRON_CASCADE';
     this.phaseElapsed = 0;
     this.hooks.playIncomingAnnounce?.();
     this.statusMessage = `Unscheduled off-world activation! ${originLabel}`;
+    this.emitState();
+  }
+
+  /**
+   * Transitions an active wormhole to its receiving (one-way incoming) side after the traveler
+   * steps through into a new world. Prevents walking back through until closed and re-dialed.
+   */
+  public markArrivedIncoming(originWorldName: string, arrivedWorldName: string): void {
+    if (this.phase !== 'ACTIVE') return;
+    this.wormholeDirection = 'incoming';
+    this.activeDestination = originWorldName;
+    this.statusMessage = `Arrived at ${arrivedWorldName} from ${originWorldName}! One-way incoming wormhole — close & dial out to travel again.`;
     this.emitState();
   }
 
@@ -320,6 +350,7 @@ export class DialController {
     this.pendingQueue.length = 0;
     this.currentGlyph = null;
     this.phase = 'ABORTING';
+    this.wormholeDirection = 'none';
     this.phaseElapsed = 0;
     this.hooks.stopRingSpin();
     this.hooks.playDialAbort();
@@ -338,6 +369,7 @@ export class DialController {
     this.lockedCount = 0;
     this.currentGlyph = null;
     this.activeDestination = null;
+    this.wormholeDirection = 'none';
     this.phase = 'IDLE';
     this.phaseElapsed = 0;
     this.cascadeLitCount = 0;
@@ -612,6 +644,7 @@ export class DialController {
           this.lockedCount = 0;
           this.currentGlyph = null;
           this.activeDestination = null;
+          this.wormholeDirection = 'none';
           this.phase = 'IDLE';
           this.hooks.extinguishAllChevrons();
           this.hooks.resetDhd();
@@ -630,6 +663,7 @@ export class DialController {
           this.lockedCount = 0;
           this.currentGlyph = null;
           this.activeDestination = null;
+          this.wormholeDirection = 'none';
           this.phase = 'IDLE';
           this.emitState();
         }
@@ -644,7 +678,12 @@ export class DialController {
 
   private beginKawoosh(): void {
     const matched = findCanonicalAddress(this.dialedGlyphs);
+    if (matched && this.hooks.isSameWorldAddress?.(matched)) {
+      this.abortDial(`Chevron 7 will not lock! Cannot dial ${matched.name} from the same world.`);
+      return;
+    }
     this.activeDestination = matched ? matched.name : null;
+    this.wormholeDirection = 'outgoing';
     if (this.hooks.isIrisClosed?.()) {
       // Closed Titanium Iris blocks the kawoosh — establish flat Event Horizon directly behind the Iris!
       this.phase = 'ACTIVE';

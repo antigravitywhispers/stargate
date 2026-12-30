@@ -1,7 +1,10 @@
 /**
- * Pure wormhole transit detection & destination routing helpers.
- * Kept Three.js-free so both runtime code and Vitest unit tests can exercise exact geometry & routing rules.
+ * Pure wormhole transit detection, one-way travel rules, same-place dialing guards,
+ * and destination routing helpers.
+ * Kept Three.js-free so both runtime code and Vitest unit tests can exercise exact rules.
  */
+
+export type WormholeTravelDirection = 'none' | 'outgoing' | 'incoming';
 
 export interface Vec3Like {
   readonly x: number;
@@ -60,9 +63,44 @@ export function detectEventHorizonCrossing(
 }
 
 /**
- * Chooses the destination world environment when stepping through an active Event Horizon:
- * - Dialing Abydos ALWAYS routes to 'abydos-desert' (when available).
- * - Any other dialed address picks randomly among all other worlds so every transit lands in a new scene.
+ * Maps canonical addresses that correspond to a specific playable world scene.
+ */
+export function getEnvironmentIdForAddress(addressIdOrName: string | null | undefined): string | null {
+  const normalized = addressIdOrName?.trim().toLowerCase() ?? '';
+  if (normalized === 'abydos') return 'abydos-desert';
+  if (normalized === 'earth' || normalized === 'earth (sgc)') return 'sgc-bunker';
+  return null;
+}
+
+/**
+ * Returns true if the address corresponds to the world the viewer is already standing in.
+ * Stargates cannot dial their own planetary address.
+ */
+export function isSamePlaceAddress(
+  currentEnvId: string,
+  addressIdOrName: string | null | undefined,
+): boolean {
+  const mappedEnv = getEnvironmentIdForAddress(addressIdOrName);
+  return mappedEnv !== null && mappedEnv === currentEnvId;
+}
+
+/**
+ * Canonical SG-1 one-way wormhole traversal rule:
+ * You may only step through an ACTIVE, unblocked Stargate from the outgoing side where you dialed.
+ */
+export function canTraverseWormhole(
+  phase: string,
+  wormholeDirection: WormholeTravelDirection,
+  isIrisBlocking: boolean,
+): boolean {
+  return phase === 'ACTIVE' && wormholeDirection === 'outgoing' && !isIrisBlocking;
+}
+
+/**
+ * Chooses the destination world environment when stepping through an active outgoing Event Horizon:
+ * - Dialing Abydos from any other world ALWAYS routes to 'abydos-desert'.
+ * - Never ends up in the same world (`currentEnvId`) when any other world exists.
+ * - Any other dialed address picks randomly among all other worlds.
  */
 export function chooseTransitDestination(
   currentEnvId: string,
@@ -71,7 +109,11 @@ export function chooseTransitDestination(
   rng: () => number = Math.random,
 ): string {
   const normalizedDest = activeDestination?.trim().toLowerCase() ?? '';
-  if (normalizedDest === 'abydos' && allEnvIds.includes('abydos-desert')) {
+  if (
+    normalizedDest === 'abydos' &&
+    currentEnvId !== 'abydos-desert' &&
+    allEnvIds.includes('abydos-desert')
+  ) {
     return 'abydos-desert';
   }
 
