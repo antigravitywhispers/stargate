@@ -8,6 +8,7 @@ import {
 } from '../src/controller/wormholeTransit';
 import { CANONICAL_ADDRESSES } from '../src/data/glyphs';
 import { STARGATE_CENTER_Y, STARGATE_INNER_RADIUS } from '../src/scene/stargate';
+import { WormholeTunnelScene } from '../src/scene/wormholeTunnel';
 
 const ALL_ENVS = ['snowy-forest', 'abydos-desert', 'alien-jungle', 'sgc-bunker'] as const;
 
@@ -202,5 +203,26 @@ describe('One-way wormhole traversal & same-place dialing rules', () => {
 
     dc.triggerIncomingConnection('Santa');
     expect(dc.getSnapshot().wormholeDirection).toBe('incoming');
+  });
+});
+
+describe('Wormhole tunnel shader forward-motion phase velocity invariant', () => {
+  it('ensures every depth-vs-time wave term rushes forward toward the camera (dd/dt < 0)', () => {
+    const tunnel = new WormholeTunnelScene();
+    const src = tunnel.getShaderSources().join('\n');
+    // Match every linear phase expression `(±) (d|vDepth) * K (±) uTime * W` across vertex & fragment shaders.
+    // For constant phase s1*K*d + s2*W*t = C, phase velocity dd/dt = -(s2*W)/(s1*K) is negative (toward camera)
+    // iff s1 and s2 have the SAME sign!
+    const phasePattern = /([+-]?)\s*\b(?:d|vDepth)\s*\*\s*(\d+(?:\.\d+)?)\s*([+-])\s*uTime\s*\*\s*(\d+(?:\.\d+)?)/g;
+    const matches = Array.from(src.matchAll(phasePattern));
+    expect(matches.length).toBeGreaterThanOrEqual(8);
+    for (const m of matches) {
+      const s1 = m[1] === '-' ? -1 : 1;
+      const k = Number(m[2]);
+      const s2 = m[3] === '-' ? -1 : 1;
+      const w = Number(m[4]);
+      const phaseVelocity = -(s2 * w) / (s1 * k);
+      expect(phaseVelocity, `Wave term "${m[0]}" moves away from camera (dd/dt=${phaseVelocity})`).toBeLessThan(0);
+    }
   });
 });

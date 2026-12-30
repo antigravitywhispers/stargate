@@ -85,13 +85,13 @@ export class WormholeTunnelScene {
           vRadialDir = normalize(p.xy);
           float vAngle = atan(vRadialDir.y, vRadialDir.x);
 
-          // Iconic swaying S-curve wormhole bend further down the tunnel
+          // Iconic swaying S-curve wormhole bend rushing toward the camera (dd/dt < 0)
           float bend = d * d;
-          p.x += sin(d * 6.4 - uTime * 2.3) * 3.8 * bend;
-          p.y += cos(d * 5.2 - uTime * 1.85) * 2.9 * bend;
+          p.x += sin(d * 6.4 + uTime * 2.3) * 3.8 * bend;
+          p.y += cos(d * 5.2 + uTime * 1.85) * 2.9 * bend;
 
-          // Subtle organic breathing pinch along the cylindrical walls
-          float pulse = 1.0 + 0.075 * sin(d * 22.0 - uTime * 10.5 + vAngle * 2.0);
+          // Subtle organic breathing pinch rushing forward past the camera
+          float pulse = 1.0 + 0.075 * sin(d * 22.0 + uTime * 10.5 + vAngle * 2.0);
           p.xy *= pulse;
 
           gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
@@ -136,21 +136,22 @@ export class WormholeTunnelScene {
           // Compute angle per-fragment from continuous (cos, sin) vector so there is ZERO ±PI seam!
           vec2 rd = normalize(vRadialDir);
           float ang = atan(rd.y, rd.x);
-          float scroll = vDepth * 14.0 - uTime * 6.8;
+          // Positive +uTime with +vDepth gives phase velocity dd/dt < 0 (rushing forward toward the camera!)
+          float scroll = vDepth * 14.0 + uTime * 7.4;
 
-          // Swirling helical energy streams racing toward the camera
-          float swirlA = ang * 3.0 + vDepth * 11.0 - uTime * 4.2;
-          float swirlB = ang * 5.0 - vDepth * 8.5 + uTime * 3.4;
+          // Swirling helical energy streams racing toward and past the camera
+          float swirlA = ang * 3.0 + vDepth * 11.0 + uTime * 4.6;
+          float swirlB = ang * 5.0 - vDepth * 8.5 - uTime * 3.8;
 
           vec2 nCoord1 = vec2(rd.x * 2.4 + rd.y * 1.4, scroll * 0.72);
-          vec2 nCoord2 = vec2(sin(ang * 2.0) * 1.8 - uTime * 0.6, scroll * 1.35);
+          vec2 nCoord2 = vec2(sin(ang * 2.0) * 1.8 + uTime * 0.6, scroll * 1.35);
           float n1 = fbm(nCoord1);
           float n2 = fbm(nCoord2 + n1 * 1.4);
 
           // Luminous SG-1 cylindrical plasma ribs & longitudinal lightning streaks
           float ribbons = 0.5 + 0.5 * sin(swirlA + n1 * 5.2);
           float filaments = pow(clamp(0.5 + 0.5 * sin(swirlB + n2 * 6.0), 0.0, 1.0), 4.0);
-          float ringPulse = pow(clamp(0.5 + 0.5 * sin(vDepth * 34.0 - uTime * 16.0 + n1 * 3.2), 0.0, 1.0), 3.0);
+          float ringPulse = pow(clamp(0.5 + 0.5 * sin(vDepth * 34.0 + uTime * 17.0 + n1 * 3.2), 0.0, 1.0), 3.0);
 
           vec3 deepSpace = vec3(0.015, 0.04, 0.14);
           vec3 cobalt = vec3(0.06, 0.28, 0.74);
@@ -204,8 +205,8 @@ export class WormholeTunnelScene {
           vRadialDir = normalize(p.xy);
 
           float bend = d * d;
-          p.x += sin(d * 6.4 - uTime * 2.3) * 3.8 * bend;
-          p.y += cos(d * 5.2 - uTime * 1.85) * 2.9 * bend;
+          p.x += sin(d * 6.4 + uTime * 2.3) * 3.8 * bend;
+          p.y += cos(d * 5.2 + uTime * 1.85) * 2.9 * bend;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
         }
       `,
@@ -217,10 +218,10 @@ export class WormholeTunnelScene {
         void main() {
           vec2 rd = normalize(vRadialDir);
           float ang = atan(rd.y, rd.x);
-          float helix1 = 0.5 + 0.5 * sin(ang * 4.0 - vDepth * 19.0 + uTime * 11.0);
-          float helix2 = 0.5 + 0.5 * sin(ang * 7.0 + vDepth * 26.0 - uTime * 14.5);
+          float helix1 = 0.5 + 0.5 * sin(ang * 4.0 - vDepth * 19.0 - uTime * 11.5);
+          float helix2 = 0.5 + 0.5 * sin(ang * 7.0 + vDepth * 26.0 + uTime * 15.0);
           float wisps = pow(helix1 * helix2, 2.4);
-          float ring = pow(0.5 + 0.5 * sin(vDepth * 44.0 - uTime * 22.0), 5.0);
+          float ring = pow(0.5 + 0.5 * sin(vDepth * 44.0 + uTime * 22.0), 5.0);
           float intensity = (wisps * 0.95 + ring * 0.35) * smoothstep(0.02, 0.14, vDepth) * (1.0 - smoothstep(0.86, 1.0, vDepth));
           vec3 col = mix(vec3(0.22, 0.72, 1.0), vec3(0.82, 0.96, 1.0), clamp(wisps * 1.4, 0.0, 1.0));
           gl_FragColor = vec4(col * intensity, intensity * 0.72);
@@ -297,10 +298,10 @@ export class WormholeTunnelScene {
           float d = clamp(-zPos / 112.0, 0.0, 1.0);
 
           vec3 p = vec3(position.x, position.y, zPos);
-          // Match the swaying tunnel curvature so stars stay naturally framed inside the bore
+          // Match the swaying tunnel curvature rushing toward the camera
           float bend = d * d;
-          p.x += sin(d * 6.4 - uTime * 2.3) * 3.8 * bend;
-          p.y += cos(d * 5.2 - uTime * 1.85) * 2.9 * bend;
+          p.x += sin(d * 6.4 + uTime * 2.3) * 3.8 * bend;
+          p.y += cos(d * 5.2 + uTime * 1.85) * 2.9 * bend;
 
           vAlpha = smoothstep(0.0, 0.07, d) * (1.0 - smoothstep(0.86, 1.0, d));
           gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
@@ -341,8 +342,8 @@ export class WormholeTunnelScene {
           vUv = uv;
           float d = 1.0;
           vec3 offset = vec3(
-            sin(d * 6.4 - uTime * 2.3) * 3.8,
-            cos(d * 5.2 - uTime * 1.85) * 2.9,
+            sin(d * 6.4 + uTime * 2.3) * 3.8,
+            cos(d * 5.2 + uTime * 1.85) * 2.9,
             -106.0
           );
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position + offset, 1.0);
@@ -368,6 +369,16 @@ export class WormholeTunnelScene {
     const coreMesh = new THREE.Mesh(geo, mat);
     coreMesh.frustumCulled = false;
     this.scene.add(coreMesh);
+  }
+
+  public getShaderSources(): readonly string[] {
+    const sources: string[] = [];
+    this.scene.traverse((obj) => {
+      if ('material' in obj && obj.material instanceof THREE.ShaderMaterial) {
+        sources.push(obj.material.vertexShader, obj.material.fragmentShader);
+      }
+    });
+    return sources;
   }
 
   public start(durationSec = 1.75): void {
