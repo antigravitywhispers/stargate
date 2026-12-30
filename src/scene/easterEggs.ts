@@ -1,8 +1,26 @@
 import * as THREE from 'three';
+import {
+  animateGoauldSymbioteInPresent,
+  buildGoauldSymbioteRig,
+  buildSerpentGuardJaffaRig,
+  computeSerpentGuardFormationOffset,
+  type GoauldSymbioteRig,
+  type SerpentGuardRig,
+} from './goauldModels';
 
-export type EasterEggVisitorKind = 'cat' | 'santa' | 'goauld-santa';
+export type EasterEggVisitorKind = 'cat' | 'goauld-cat' | 'santa' | 'goauld-santa';
 
-const ALL_VISITOR_KINDS: readonly EasterEggVisitorKind[] = ['cat', 'santa', 'goauld-santa'];
+const ALL_VISITOR_KINDS: readonly EasterEggVisitorKind[] = [
+  'cat',
+  'goauld-cat',
+  'santa',
+  'goauld-santa',
+];
+
+export interface EasterEggTriggerOptions {
+  /** Optional deterministic override for Goa'uld Santa's random 2 Serpent Guard Jaffa escort. */
+  forceSerpentGuards?: boolean;
+}
 
 interface VisitorRig {
   root: THREE.Group;
@@ -15,6 +33,9 @@ interface VisitorRig {
   goauldEyeMaterials?: THREE.MeshStandardMaterial[];
   goauldGlowSprites?: THREE.Sprite[];
   goauldEyeLight?: THREE.PointLight;
+  defaultEyeHex?: number;
+  giftLidPivot?: THREE.Group;
+  symbiote?: GoauldSymbioteRig;
   walkSpeed: number;
   baseYOffset: number;
 }
@@ -40,6 +61,7 @@ export interface EasterEggHooks {
   triggerIncomingWormhole: (originLabel: string) => void;
   closeWormhole: () => void;
   playCatMeow: () => void;
+  playGoauldCatMeow: () => void;
   playSantaHoHoHo: () => void;
   playGoauldJaffaKree: () => void;
   playRingTransporter: () => void;
@@ -56,74 +78,12 @@ export function getRingTransporterPadXZ(isBunker: boolean): { x: number; z: numb
   return isBunker ? { x: -3.55, z: 5.1 } : { x: -6.2, z: 6.2 };
 }
 
-/**
- * Pure walk-path trajectory evaluator for all incoming-wormhole Easter egg visitors.
- * Exported so automated unit invariant tests can sweep u in [0, 1] and guarantee
- * zero clipping into the off-world stone dais/threshold or SGC Bunker embarkation ramp.
- */
-export function computeEasterEggWalkPosition(
-  u: number,
+export function sampleVisitorSupportSurfaceHeight(
+  x: number,
+  z: number,
   isBunker: boolean,
-  exitSide: number,
   sampleGroundHeight: (x: number, z: number) => number,
-  visitorKind: EasterEggVisitorKind = 'santa',
-): { x: number; y: number; z: number } {
-  let x = 0;
-  let z = 0;
-
-  if (visitorKind === 'cat') {
-    const pad = getRingTransporterPadXZ(isBunker);
-    if (u < 0.18) {
-      // Walk full-size straight OUT OF the Event Horizon onto the Stargate pad
-      const k = u / 0.18;
-      x = 0;
-      z = THREE.MathUtils.lerp(-1.05, 2.65, k);
-    } else if (u < 0.30) {
-      // Pause right on the Stargate pad to meow!
-      x = 0;
-      z = 2.65;
-    } else if (u < 0.42) {
-      // Step cleanly forward off the circular stone dais / down the SGC ramp
-      const k = (u - 0.30) / 0.12;
-      x = 0;
-      z = THREE.MathUtils.lerp(2.65, 5.15, k);
-    } else if (u < 0.56) {
-      // Walk straight to the predetermined Ring Transporter pad
-      const k = THREE.MathUtils.smoothstep((u - 0.42) / 0.14, 0, 1);
-      x = THREE.MathUtils.lerp(0, pad.x, k);
-      z = THREE.MathUtils.lerp(5.15, pad.z, k);
-    } else {
-      // Sit centered on the Ring Transporter pad while the 5 Transport Rings activate & beam the cat away!
-      x = pad.x;
-      z = pad.z;
-    }
-  } else if (u < 0.24) {
-    // Walk full-size straight OUT OF the Event Horizon (z = -1.05 behind clipping plane -> z = 2.65 on the Stargate pad!)
-    const k = u / 0.24;
-    x = 0;
-    z = THREE.MathUtils.lerp(-1.05, 2.65, k);
-  } else if (u < 0.41) {
-    // Pause right on the Stargate pad to say "Ho ho ho!" / flash Goa'uld eyes & command "JAFFA, KREE!"
-    x = 0;
-    z = 2.65;
-  } else if (u < 0.58) {
-    // Walk cleanly forward off the circular stone dais / down the SGC ramp to z = 5.25
-    const k = (u - 0.41) / 0.17;
-    x = 0;
-    z = THREE.MathUtils.lerp(2.65, 5.25, k);
-  } else {
-    // Curve smoothly around the DHD (at z=7.65, x=0) and stroll away
-    const k = (u - 0.58) / 0.42;
-    const side = exitSide;
-    if (isBunker) {
-      x = side * THREE.MathUtils.smoothstep(k, 0, 1) * 9.6;
-      z = 5.25 + Math.sin(k * Math.PI * 0.65) * 1.25;
-    } else {
-      x = side * Math.pow(k, 1.15) * 15.5;
-      z = 5.25 + k * 6.0;
-    }
-  }
-
+): number {
   const groundY = sampleGroundHeight(x, z);
   let y = groundY;
 
@@ -149,6 +109,78 @@ export function computeEasterEggWalkPosition(
       y = Math.max(groundY, THREE.MathUtils.lerp(0.545, groundY, rimT));
     }
   }
+  return y;
+}
+
+/**
+ * Pure walk-path trajectory evaluator for all incoming-wormhole Easter egg visitors.
+ * Exported so automated unit invariant tests can sweep u in [0, 1] and guarantee
+ * zero clipping into the off-world stone dais/threshold or SGC Bunker embarkation ramp.
+ */
+export function computeEasterEggWalkPosition(
+  u: number,
+  isBunker: boolean,
+  exitSide: number,
+  sampleGroundHeight: (x: number, z: number) => number,
+  visitorKind: EasterEggVisitorKind = 'santa',
+): { x: number; y: number; z: number } {
+  let x = 0;
+  let z = 0;
+
+  if (visitorKind === 'cat' || visitorKind === 'goauld-cat') {
+    const pad = getRingTransporterPadXZ(isBunker);
+    if (u < 0.18) {
+      // Walk full-size straight OUT OF the Event Horizon onto the Stargate pad
+      const k = u / 0.18;
+      x = 0;
+      z = THREE.MathUtils.lerp(-1.05, 2.65, k);
+    } else if (u < 0.32) {
+      // Pause right on the Stargate pad to meow (or flare glowing Goa'uld eyes & deep-meow!)
+      x = 0;
+      z = 2.65;
+    } else if (u < 0.43) {
+      // Step cleanly forward off the circular stone dais / down the SGC ramp
+      const k = (u - 0.32) / 0.11;
+      x = 0;
+      z = THREE.MathUtils.lerp(2.65, 5.15, k);
+    } else if (u < 0.56) {
+      // Walk straight to the predetermined Ring Transporter pad
+      const k = THREE.MathUtils.smoothstep((u - 0.43) / 0.13, 0, 1);
+      x = THREE.MathUtils.lerp(0, pad.x, k);
+      z = THREE.MathUtils.lerp(5.15, pad.z, k);
+    } else {
+      // Sit centered on the Ring Transporter pad while the 5 Transport Rings activate & beam the cat away!
+      x = pad.x;
+      z = pad.z;
+    }
+  } else if (u < 0.24) {
+    // Walk full-size straight OUT OF the Event Horizon (z = -1.05 behind clipping plane -> z = 2.65 on the Stargate pad!)
+    const k = u / 0.24;
+    x = 0;
+    z = THREE.MathUtils.lerp(-1.05, 2.65, k);
+  } else if (u < 0.43) {
+    // Pause right on the Stargate pad to say "Ho ho ho!" / flash Goa'uld eyes, reveal symbiote & command "JAFFA, KREE!"
+    x = 0;
+    z = 2.65;
+  } else if (u < 0.59) {
+    // Walk cleanly forward off the circular stone dais / down the SGC ramp to z = 5.25
+    const k = (u - 0.43) / 0.16;
+    x = 0;
+    z = THREE.MathUtils.lerp(2.65, 5.25, k);
+  } else {
+    // Curve smoothly around the DHD (at z=7.65, x=0) and stroll away
+    const k = (u - 0.59) / 0.41;
+    const side = exitSide;
+    if (isBunker) {
+      x = side * THREE.MathUtils.smoothstep(k, 0, 1) * 9.6;
+      z = 5.25 + Math.sin(k * Math.PI * 0.65) * 1.25;
+    } else {
+      x = side * Math.pow(k, 1.15) * 15.5;
+      z = 5.25 + k * 6.0;
+    }
+  }
+
+  const y = sampleVisitorSupportSurfaceHeight(x, z, isBunker, sampleGroundHeight);
   return { x, y, z };
 }
 
@@ -276,6 +308,8 @@ export class HolidayEasterEggManager {
   private activeKind: EasterEggVisitorKind | null = null;
   private activeRig: VisitorRig | null = null;
   private cachedRigs: Partial<Record<EasterEggVisitorKind, VisitorRig>> = {};
+  private serpentGuards: [SerpentGuardRig, SerpentGuardRig] | null = null;
+  private activeSerpentGuards = false;
   private ringRig: RingTransporterRig | null = null;
   private stateElapsed = 0;
   private greetingPlayed = false;
@@ -306,12 +340,22 @@ export class HolidayEasterEggManager {
       if (rig) {
         prevStates.push({ obj: rig.root, vis: rig.root.visible });
         rig.root.visible = true;
+        if (rig.symbiote) {
+          prevStates.push({ obj: rig.symbiote.root, vis: rig.symbiote.root.visible });
+          rig.symbiote.root.visible = true;
+        }
         if (rig.goauldGlowSprites) {
           for (const sp of rig.goauldGlowSprites) {
             prevStates.push({ obj: sp, vis: sp.visible });
             sp.visible = true;
           }
         }
+      }
+    }
+    if (this.serpentGuards) {
+      for (const guard of this.serpentGuards) {
+        prevStates.push({ obj: guard.root, vis: guard.root.visible });
+        guard.root.visible = true;
       }
     }
     if (this.ringRig) {
@@ -336,11 +380,18 @@ export class HolidayEasterEggManager {
 
   private ensureCachedAssets(): void {
     if (!this.cachedRigs.cat) {
-      const cat = this.buildChristmasCatHiRes();
+      const cat = this.buildChristmasCatHiRes(false);
       this.attachPortalClipPlane(cat.root);
       cat.root.visible = false;
       this.group.add(cat.root);
       this.cachedRigs.cat = cat;
+    }
+    if (!this.cachedRigs['goauld-cat']) {
+      const gCat = this.buildChristmasCatHiRes(true);
+      this.attachPortalClipPlane(gCat.root);
+      gCat.root.visible = false;
+      this.group.add(gCat.root);
+      this.cachedRigs['goauld-cat'] = gCat;
     }
     if (!this.cachedRigs.santa) {
       const santa = this.buildSantaWithPresentHiRes(false);
@@ -355,6 +406,16 @@ export class HolidayEasterEggManager {
       gs.root.visible = false;
       this.group.add(gs.root);
       this.cachedRigs['goauld-santa'] = gs;
+    }
+    if (!this.serpentGuards) {
+      const leftGuard = buildSerpentGuardJaffaRig();
+      const rightGuard = buildSerpentGuardJaffaRig();
+      this.attachPortalClipPlane(leftGuard.root);
+      this.attachPortalClipPlane(rightGuard.root);
+      leftGuard.root.visible = false;
+      rightGuard.root.visible = false;
+      this.group.add(leftGuard.root, rightGuard.root);
+      this.serpentGuards = [leftGuard, rightGuard];
     }
     if (!this.ringRig) {
       const pad = getRingTransporterPadXZ(false);
@@ -385,9 +446,10 @@ export class HolidayEasterEggManager {
     if (rig.head) rig.head.rotation.set(0, 0, 0);
     if (rig.arms) rig.arms.rotation.set(0, 0, 0);
     if (rig.goauldEyeMaterials) {
+      const baseHex = rig.defaultEyeHex ?? 0x152232;
       for (const em of rig.goauldEyeMaterials) {
-        em.emissiveIntensity = 0;
-        em.color.setHex(0x152232);
+        em.emissiveIntensity = baseHex === 0xb6f536 ? 0.55 : 0;
+        em.color.setHex(baseHex);
       }
     }
     if (rig.goauldGlowSprites) {
@@ -397,6 +459,20 @@ export class HolidayEasterEggManager {
       }
     }
     if (rig.goauldEyeLight) rig.goauldEyeLight.intensity = 0;
+    if (rig.giftLidPivot) rig.giftLidPivot.rotation.set(0, 0, 0);
+    if (rig.symbiote) rig.symbiote.root.visible = false;
+  }
+
+  private resetSerpentGuardVisuals(guard: SerpentGuardRig): void {
+    guard.root.visible = false;
+    guard.root.scale.setScalar(1.0);
+    guard.root.rotation.set(0, 0, 0);
+    for (const leg of guard.legs) leg.rotation.set(0, 0, 0);
+    guard.head.rotation.set(0, 0, 0);
+    guard.rightArm.rotation.set(0, 0, 0);
+    guard.leftArm.rotation.set(0, 0, 0);
+    for (const em of guard.eyeMaterials) em.emissiveIntensity = 1.9;
+    guard.staffGlowMat.emissiveIntensity = 0.9;
   }
 
   private resetRingRigVisuals(rr: RingTransporterRig): void {
@@ -427,17 +503,27 @@ export class HolidayEasterEggManager {
     return this.activeKind;
   }
 
+  public hasActiveSerpentGuards(): boolean {
+    return this.activeSerpentGuards && this.activeKind === 'goauld-santa';
+  }
+
   /** Cancels any active Easter egg immediately (hides cached rigs with zero GC or shader recompile!). */
   public clearImmediate(): void {
     if (this.activeRig) {
       this.resetRigVisuals(this.activeRig);
       this.activeRig = null;
     }
+    if (this.serpentGuards) {
+      for (const guard of this.serpentGuards) {
+        this.resetSerpentGuardVisuals(guard);
+      }
+    }
     if (this.ringRig) {
       this.resetRingRigVisuals(this.ringRig);
     }
     this.state = 'IDLE';
     this.activeKind = null;
+    this.activeSerpentGuards = false;
     this.stateElapsed = 0;
     this.greetingPlayed = false;
     this.gateCloseTriggered = false;
@@ -446,28 +532,35 @@ export class HolidayEasterEggManager {
   }
 
   /**
-   * Launches an incoming wormhole Easter egg right away (cycles through all 3 variants if omitted).
+   * Launches an incoming wormhole Easter egg right away (cycles through all 4 variants if omitted).
    */
-  public trigger(kind?: EasterEggVisitorKind): EasterEggVisitorKind {
+  public trigger(
+    kind?: EasterEggVisitorKind,
+    options?: EasterEggTriggerOptions,
+  ): EasterEggVisitorKind {
     this.clearImmediate();
     const chosen: EasterEggVisitorKind =
       kind ?? ALL_VISITOR_KINDS[this.cycleIndex++ % ALL_VISITOR_KINDS.length];
     this.activeKind = chosen;
+    this.activeSerpentGuards =
+      chosen === 'goauld-santa' ? (options?.forceSerpentGuards ?? Math.random() < 0.5) : false;
     this.state = 'WAIT_FOR_HORIZON';
     this.stateElapsed = 0;
     this.greetingPlayed = false;
     this.gateCloseTriggered = false;
     this.impactPlayed = false;
-    this.exitSide = chosen === 'cat' ? -1 : 1;
+    this.exitSide = chosen === 'cat' || chosen === 'goauld-cat' ? -1 : 1;
 
     // Keep the Iris state intact during incoming dialing — once the wormhole connects,
-    // good Santa & the Cat transmit a valid IDC ("Code received!"), while Goa'uld Santa hits the closed Iris!
+    // good Santa & the Cat transmit a valid IDC ("Code received!"), while Goa'uld visitors hit the closed Iris!
     const label =
       chosen === 'cat'
         ? 'Holiday Cat'
-        : chosen === 'goauld-santa'
-          ? 'System Lord Claus'
-          : 'North Pole';
+        : chosen === 'goauld-cat'
+          ? 'System Lord Bastet'
+          : chosen === 'goauld-santa'
+            ? 'System Lord Claus'
+            : 'North Pole';
     this.hooks.triggerIncomingWormhole(label);
     return chosen;
   }
@@ -494,8 +587,8 @@ export class HolidayEasterEggManager {
       if (this.hooks.isGateActive() || this.stateElapsed >= 20.0) {
         const kind = this.activeKind ?? 'cat';
         if (this.hooks.isIrisClosed()) {
-          if (kind === 'goauld-santa') {
-            // No valid IDC! Keep the Iris closed — Goa'uld Santa impacts the Titanium Iris with a heavy THUD!
+          if (kind === 'goauld-santa' || kind === 'goauld-cat') {
+            // No valid IDC! Keep the Iris closed — Goa'uld visitors impact the Titanium Iris with a heavy THUD!
             this.state = 'IRIS_IMPACT_HOLD';
             this.stateElapsed = 0;
             this.impactPlayed = false;
@@ -549,21 +642,24 @@ export class HolidayEasterEggManager {
       const t = this.stateElapsed;
       const u = Math.min(1, t / this.walkDuration);
 
-      const isCat = this.activeKind === 'cat';
-      const isGoauld = this.activeKind === 'goauld-santa';
+      const isCat = this.activeKind === 'cat' || this.activeKind === 'goauld-cat';
+      const isGoauldCat = this.activeKind === 'goauld-cat';
+      const isGoauldSanta = this.activeKind === 'goauld-santa';
+      const isGoauld = isGoauldCat || isGoauldSanta;
       const isBunker = this.hooks.isSgcBunker();
 
-      // Pause on the Stargate pad and play meow (cat at u=0.19) / "Ho ho ho!" or "JAFFA, KREE!" (Santa at u=0.25)
+      // Pause on the Stargate pad and play meow / deep Goa'uld meow / "Ho ho ho!" / "JAFFA, KREE!"
       const greetThreshold = isCat ? 0.19 : 0.25;
       if (!this.greetingPlayed && u >= greetThreshold) {
         this.greetingPlayed = true;
-        if (isCat) this.hooks.playCatMeow();
-        else if (isGoauld) this.hooks.playGoauldJaffaKree();
+        if (isGoauldCat) this.hooks.playGoauldCatMeow();
+        else if (isCat) this.hooks.playCatMeow();
+        else if (isGoauldSanta) this.hooks.playGoauldJaffaKree();
         else this.hooks.playSantaHoHoHo();
       }
 
       // Trigger Stargate shutdown right as the visitor finishes their pad pause & starts walking away!
-      const closeThreshold = isCat ? 0.32 : 0.43;
+      const closeThreshold = isCat ? 0.34 : 0.45;
       if (!this.gateCloseTriggered && u >= closeThreshold) {
         this.gateCloseTriggered = true;
         if (this.hooks.isGateActive()) {
@@ -583,7 +679,7 @@ export class HolidayEasterEggManager {
       if (moving) {
         rig.root.rotation.y = Math.atan2(dx, dz);
       } else if (isGoauld) {
-        // Goa'uld Santa turns his body directly toward the live camera!
+        // Goa'uld Santa & Goa'uld Cat turn directly toward the live camera!
         const camPos = this.hooks.getCameraPosition();
         const toCamYaw = Math.atan2(camPos.x - pos.x, camPos.z - pos.z);
         let diff = toCamYaw - rig.root.rotation.y;
@@ -603,7 +699,7 @@ export class HolidayEasterEggManager {
         rig.root.rotation.y = THREE.MathUtils.lerp(rig.root.rotation.y, -0.22, Math.min(1, dt * 5));
       }
 
-      // Animate walking cycle, tail wag, jolly greeting nod, and Goa'uld eye-glow flare!
+      // Animate walking cycle, tail wag, jolly greeting nod, Goa'uld eye-glow flare, and present symbiote!
       const cycle = elapsed * rig.walkSpeed * (moving ? 1.0 : 0.22);
       const stride = moving ? (isCat ? 0.52 : 0.48) : 0.02;
       for (let i = 0; i < rig.legs.length; i++) {
@@ -621,9 +717,9 @@ export class HolidayEasterEggManager {
         if (!moving && isGoauld) {
           // Lock head gaze straight onto the live camera lens (pitch + fine yaw)
           const camPos = this.hooks.getCameraPosition();
-          const headWorldY = pos.y + 1.56;
+          const headWorldY = pos.y + (isGoauldCat ? 0.72 : 1.56);
           const horizDist = Math.max(0.4, Math.hypot(camPos.x - pos.x, camPos.z - pos.z));
-          const pitchToCam = THREE.MathUtils.clamp(-Math.atan2(camPos.y - headWorldY, horizDist), -0.45, 0.38);
+          const pitchToCam = THREE.MathUtils.clamp(-Math.atan2(camPos.y - headWorldY, horizDist), -0.52, 0.38);
           rig.head.rotation.y = THREE.MathUtils.lerp(rig.head.rotation.y, 0, Math.min(1, dt * 8));
           rig.head.rotation.x = THREE.MathUtils.lerp(rig.head.rotation.x, pitchToCam, Math.min(1, dt * 8));
         } else {
@@ -632,29 +728,91 @@ export class HolidayEasterEggManager {
           rig.head.rotation.x = moving ? 0 : isCat ? -0.14 + Math.sin(elapsed * 5.5) * 0.08 : Math.sin(elapsed * 9.0) * 0.12;
         }
       }
-      // Classic SG-1 Goa'uld golden-white eye flare during pad pause ("JAFFA, KREE!")
+      // Classic SG-1 Goa'uld golden-white eye flare during pad pause ("JAFFA, KREE!" / deep Goa'uld meow!)
       if (isGoauld && rig.goauldEyeMaterials && rig.goauldGlowSprites && rig.goauldEyeLight) {
-        // Dramatic bright double-surge glow during u in [0.24, 0.43]
-        const flareIn = THREE.MathUtils.smoothstep(u, 0.235, 0.275);
-        const flareOut = 1.0 - THREE.MathUtils.smoothstep(u, 0.385, 0.44);
-        const surge = 0.85 + 0.25 * Math.sin((u - 0.24) * 58.0);
+        const startU = isGoauldCat ? 0.175 : 0.235;
+        const peakInU = isGoauldCat ? 0.205 : 0.275;
+        const fadeStartU = isGoauldCat ? 0.305 : 0.40;
+        const endU = isGoauldCat ? 0.355 : 0.455;
+        const flareIn = THREE.MathUtils.smoothstep(u, startU, peakInU);
+        const flareOut = 1.0 - THREE.MathUtils.smoothstep(u, fadeStartU, endU);
+        const surge = 0.85 + 0.25 * Math.sin((u - startU) * 58.0);
         const glow = THREE.MathUtils.clamp(flareIn * flareOut * surge, 0, 1.25);
+        const baseColor = new THREE.Color(rig.defaultEyeHex ?? 0x152232);
         for (const em of rig.goauldEyeMaterials) {
-          em.emissiveIntensity = glow * 3.8;
+          const restEmissive = isGoauldCat ? 0.55 : 0.0;
+          em.emissiveIntensity = restEmissive + glow * 3.8;
           em.color.setRGB(
-            THREE.MathUtils.lerp(0.08, 1.0, Math.min(1, glow)),
-            THREE.MathUtils.lerp(0.13, 0.86, Math.min(1, glow)),
-            THREE.MathUtils.lerp(0.20, 0.25, Math.min(1, glow)),
+            THREE.MathUtils.lerp(baseColor.r, 1.0, Math.min(1, glow)),
+            THREE.MathUtils.lerp(baseColor.g, 0.88, Math.min(1, glow)),
+            THREE.MathUtils.lerp(baseColor.b, 0.25, Math.min(1, glow)),
           );
         }
+        const baseSpriteScale = isGoauldCat ? 0.095 : 0.075;
+        const extraSpriteScale = isGoauldCat ? 0.16 : 0.14;
         for (const sp of rig.goauldGlowSprites) {
           sp.visible = glow > 0.03;
-          const sc = 0.075 + glow * 0.14;
-          sp.scale.set(sc * 1.35, sc * 0.95, 1);
+          const sc = baseSpriteScale + glow * extraSpriteScale;
+          sp.scale.set(sc * 1.38, sc * 0.96, 1);
           (sp.material as THREE.SpriteMaterial).opacity = Math.min(1, glow * 0.98);
         }
-        // Subtle warm golden rim light without washing out face/beard contrast
-        rig.goauldEyeLight.intensity = glow * 0.55;
+        rig.goauldEyeLight.intensity = glow * (isGoauldCat ? 0.48 : 0.55);
+      }
+
+      // Goa'uld Symbiote emerging from Goa'uld Santa's present, wiggling & snapping jaws for ~1.3s, then going back in!
+      if (isGoauldSanta && rig.symbiote && rig.giftLidPivot) {
+        const symT = THREE.MathUtils.clamp((u - 0.24) / 0.19, 0, 1);
+        animateGoauldSymbioteInPresent(rig.symbiote, rig.giftLidPivot, symT, elapsed);
+      }
+
+      // Optional random 2 Serpent Guard Jaffa flanking Goa'uld Santa in royal V-formation!
+      if (isGoauldSanta && this.activeSerpentGuards && this.serpentGuards) {
+        const pathYaw = moving ? Math.atan2(dx, dz) : 0;
+        const fwdX = Math.sin(pathYaw);
+        const fwdZ = Math.cos(pathYaw);
+        const rightX = Math.cos(pathYaw);
+        const rightZ = -Math.sin(pathYaw);
+        const camPos = this.hooks.getCameraPosition();
+        const exitScale = 1.0 - THREE.MathUtils.smoothstep(u, 0.92, 1.0);
+        const salutePulse =
+          THREE.MathUtils.smoothstep(u, 0.25, 0.29) * (1.0 - THREE.MathUtils.smoothstep(u, 0.39, 0.44));
+
+        for (let idx = 0; idx < 2; idx++) {
+          const guard = this.serpentGuards[idx];
+          const side: -1 | 1 = idx === 0 ? -1 : 1;
+          const off = computeSerpentGuardFormationOffset(u, side, isBunker);
+          const gx = pos.x + rightX * off.lateral + fwdX * off.back;
+          const gz = pos.z + rightZ * off.lateral + fwdZ * off.back;
+          const gy = sampleVisitorSupportSurfaceHeight(gx, gz, isBunker, this.hooks.sampleGroundHeight);
+
+          guard.root.visible = true;
+          guard.root.scale.setScalar(Math.max(0.001, exitScale));
+          guard.root.position.set(gx, gy, gz);
+          if (moving) {
+            guard.root.position.y += Math.abs(Math.sin(cycle + idx * 0.6)) * 0.042;
+            guard.root.rotation.y = pathYaw;
+          } else {
+            const toCamYaw = Math.atan2(camPos.x - gx, camPos.z - gz);
+            let diff = toCamYaw - guard.root.rotation.y;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            guard.root.rotation.y += diff * Math.min(1, dt * 6.5);
+          }
+
+          // Marching gait & crisp Jaffa Ma'Tok staff salute on "JAFFA, KREE!"
+          const gStride = moving ? 0.44 : 0.015;
+          guard.legs[0].rotation.x = Math.sin(cycle + idx * 0.6) * gStride;
+          guard.legs[1].rotation.x = Math.sin(cycle + idx * 0.6 + Math.PI) * gStride;
+          guard.leftArm.rotation.x = moving ? -Math.sin(cycle + idx * 0.6) * 0.28 : 0.04;
+          guard.rightArm.rotation.x = moving
+            ? Math.sin(cycle + idx * 0.6) * 0.10
+            : -salutePulse * 0.36;
+          guard.head.rotation.y = moving ? Math.sin(elapsed * 2.0 + idx) * 0.06 : 0;
+          guard.staffGlowMat.emissiveIntensity = 0.85 + salutePulse * 2.4;
+          for (const em of guard.eyeMaterials) {
+            em.emissiveIntensity = 1.9 + salutePulse * 1.8;
+          }
+        }
       }
       if (rig.arms) {
         rig.arms.rotation.x = moving ? Math.sin(cycle) * 0.07 : Math.sin(elapsed * 8.0) * 0.06;
@@ -710,6 +868,11 @@ export class HolidayEasterEggManager {
     if (this.activeRig) {
       this.resetRigVisuals(this.activeRig);
     }
+    if (this.serpentGuards) {
+      for (const guard of this.serpentGuards) {
+        this.resetSerpentGuardVisuals(guard);
+      }
+    }
     if (this.ringRig) {
       this.resetRingRigVisuals(this.ringRig);
     }
@@ -720,9 +883,9 @@ export class HolidayEasterEggManager {
     this.resetRigVisuals(rig);
     this.activeRig = rig;
 
-    if (kind === 'cat') {
-      // 15.2s total: 0..0.56 walk further out into snow & meow (~8.5s) + 0.56..0.98 SG-1 Transport Rings (~6.4s)
-      this.walkDuration = 15.2;
+    if (kind === 'cat' || kind === 'goauld-cat') {
+      // 15.6s total: walk out, meow / Goa'uld eye-flare deep meow, walk to Ring Transporter & beam away!
+      this.walkDuration = kind === 'goauld-cat' ? 15.8 : 15.2;
       if (this.ringRig) {
         const pad = getRingTransporterPadXZ(isBunker);
         const padY = this.hooks.sampleGroundHeight(pad.x, pad.z);
@@ -731,7 +894,8 @@ export class HolidayEasterEggManager {
         this.ringRig.root.visible = true;
       }
     } else if (kind === 'goauld-santa') {
-      this.walkDuration = 11.8;
+      // 13.0s gives a generous ~2.5s pause for eye flare + present lid opening + wiggling symbiote + "JAFFA, KREE!"
+      this.walkDuration = 13.0;
     } else {
       this.walkDuration = 11.4;
     }
@@ -740,6 +904,19 @@ export class HolidayEasterEggManager {
     const startPos = this.evaluateWalkPosition(0, isBunker);
     rig.root.position.set(startPos.x, startPos.y + rig.baseYOffset, startPos.z);
     rig.root.visible = true;
+
+    if (kind === 'goauld-santa' && this.activeSerpentGuards && this.serpentGuards) {
+      for (let idx = 0; idx < 2; idx++) {
+        const guard = this.serpentGuards[idx];
+        const side: -1 | 1 = idx === 0 ? -1 : 1;
+        const off = computeSerpentGuardFormationOffset(0, side, isBunker);
+        const gx = startPos.x + off.lateral;
+        const gz = startPos.z + off.back;
+        const gy = sampleVisitorSupportSurfaceHeight(gx, gz, isBunker, this.hooks.sampleGroundHeight);
+        guard.root.position.set(gx, gy, gz);
+        guard.root.visible = true;
+      }
+    }
   }
 
   /**
@@ -951,10 +1128,12 @@ export class HolidayEasterEggManager {
 
   /**
    * Sculpted Black Cat wearing a curved velvet Christmas hat + tiny subtle whitish chest spot!
+   * When `isGoauld` is true, adds a royal gold Goa'uld collar & forehead crest plus twin
+   * glowing golden Goa'uld eye flares for its deep booming meow.
    */
-  private buildChristmasCatHiRes(): VisitorRig {
+  private buildChristmasCatHiRes(isGoauld: boolean): VisitorRig {
     const root = new THREE.Group();
-    root.name = 'EasterEggChristmasCatHD';
+    root.name = isGoauld ? 'EasterEggGoauldCatHD' : 'EasterEggChristmasCatHD';
 
     const furMat = new THREE.MeshStandardMaterial({
       color: 0x171921,
@@ -980,8 +1159,24 @@ export class HolidayEasterEggManager {
     });
     const pupilMat = new THREE.MeshStandardMaterial({ color: 0x050608, roughness: 0.1 });
     const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const velvetRedMat = new THREE.MeshStandardMaterial({ color: 0xd41c24, roughness: 0.54 });
+    const velvetRedMat = new THREE.MeshStandardMaterial({
+      color: isGoauld ? 0x9b1018 : 0xd41c24,
+      roughness: 0.54,
+      metalness: isGoauld ? 0.12 : 0.04,
+    });
     const plushWhiteMat = new THREE.MeshStandardMaterial({ color: 0xfafbfd, roughness: 0.82 });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xf4c438,
+      roughness: 0.22,
+      metalness: 0.88,
+    });
+    const rubyMat = new THREE.MeshStandardMaterial({
+      color: 0xdc1824,
+      emissive: new THREE.Color(0x8a0c14),
+      emissiveIntensity: 0.6,
+      roughness: 0.18,
+      metalness: 0.2,
+    });
 
     // Sculpted feline torso: smooth capsule spine + rounded chest + sculpted haunches
     const spine = new THREE.Mesh(new THREE.CapsuleGeometry(0.185, 0.44, 12, 22), furMat);
@@ -1015,10 +1210,38 @@ export class HolidayEasterEggManager {
     neck.rotation.x = 0.26;
     root.add(neck);
 
+    if (isGoauld) {
+      // Royal gold Egyptian Goa'uld collar & ruby medallion around the cat's neck!
+      const goldCollar = new THREE.Mesh(new THREE.TorusGeometry(0.142, 0.024, 10, 22), goldMat);
+      goldCollar.rotation.x = Math.PI / 2 + 0.26;
+      goldCollar.position.set(0, 0.56, 0.35);
+      root.add(goldCollar);
+
+      const brooch = new THREE.Mesh(new THREE.OctahedronGeometry(0.030, 0), rubyMat);
+      brooch.scale.set(0.95, 1.25, 0.55);
+      brooch.position.set(0, 0.53, 0.485);
+      root.add(brooch);
+    }
+
     // Sculpted Feline Head (cranium + cheek puffs + snout + chin + glossy eyes + curved ears + velvet Santa hat)
     const head = new THREE.Group();
     head.position.set(0, 0.72, 0.41);
     root.add(head);
+
+    const goauldEyeMaterials: THREE.MeshStandardMaterial[] = [];
+    const goauldGlowSprites: THREE.Sprite[] = [];
+    const goauldGlowTex = isGoauld ? createGoauldGlowTexture() : null;
+    let goauldEyeLight: THREE.PointLight | undefined;
+    if (isGoauld) {
+      const browCrest = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), goldMat);
+      browCrest.scale.set(1.25, 0.72, 0.42);
+      browCrest.position.set(0, 0.105, 0.198);
+      head.add(browCrest);
+
+      goauldEyeLight = new THREE.PointLight(0xffa818, 0, 1.6, 2.2);
+      goauldEyeLight.position.set(0, 0.04, 0.34);
+      head.add(goauldEyeLight);
+    }
 
     const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.205, 24, 20), furMat);
     cranium.scale.set(1.06, 0.94, 1.02);
@@ -1063,8 +1286,19 @@ export class HolidayEasterEggManager {
       inner.scale.set(1.0, 1.0, 0.55);
       head.add(inner);
 
-      // Glossy feline eye + slit pupil + specular white catchlight
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.048, 16, 14), eyeIrisMat);
+      // Glossy feline eye (or Goa'uld golden-flaring feline eye!) + slit pupil + specular white catchlight
+      const catEyeMat = isGoauld
+        ? new THREE.MeshStandardMaterial({
+            color: 0xb6f536,
+            emissive: new THREE.Color(0xffdc55),
+            emissiveIntensity: 0.55,
+            roughness: 0.12,
+            metalness: 0.1,
+          })
+        : eyeIrisMat;
+      if (isGoauld) goauldEyeMaterials.push(catEyeMat);
+
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.048, 16, 14), catEyeMat);
       eye.scale.set(1.05, 1.08, 0.72);
       eye.position.set(sx * 0.088, 0.038, 0.175);
       head.add(eye);
@@ -1076,6 +1310,24 @@ export class HolidayEasterEggManager {
       const glint = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 8), glintMat);
       glint.position.set(sx * 0.088 + 0.014, 0.056, 0.210);
       head.add(glint);
+
+      if (isGoauld && goauldGlowTex) {
+        const spMat = new THREE.SpriteMaterial({
+          map: goauldGlowTex,
+          color: 0xfff0a0,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const sp = new THREE.Sprite(spMat);
+        // Clears the eye mesh & glint strictly along +Z (front face of feline skull)
+        sp.position.set(sx * 0.088, 0.038, 0.245);
+        sp.scale.set(0.16, 0.14, 1);
+        sp.visible = false;
+        head.add(sp);
+        goauldGlowSprites.push(sp);
+      }
 
       // 3 fine sweeping whiskers per cheek
       for (let w = 0; w < 3; w++) {
@@ -1178,6 +1430,10 @@ export class HolidayEasterEggManager {
       head,
       hatPom,
       hatPomBaseY: 0.24,
+      goauldEyeMaterials: isGoauld ? goauldEyeMaterials : undefined,
+      goauldGlowSprites: isGoauld ? goauldGlowSprites : undefined,
+      goauldEyeLight,
+      defaultEyeHex: isGoauld ? 0xb6f536 : undefined,
       walkSpeed: 10.5,
       baseYOffset: 0.0,
     };
@@ -1469,9 +1725,9 @@ export class HolidayEasterEggManager {
       arms.add(mitt);
     }
 
-    // Detailed Foil-Wrapped Christmas Present + Lid + Satin Ribbon + Multi-Loop Bow + Gift Tag!
+    // Detailed Foil-Wrapped Christmas Present + Side-Hinged Lid (keeps Goa'uld Santa's glowing eyes 100% clear!)
     const gift = new THREE.Group();
-    gift.position.set(0, -0.15, 0.56);
+    gift.position.set(0, isGoauld ? -0.22 : -0.15, 0.56);
     gift.rotation.y = 0.12;
     arms.add(gift);
 
@@ -1479,32 +1735,56 @@ export class HolidayEasterEggManager {
     box.castShadow = true;
     gift.add(box);
 
+    // Side ribbon bands wrapped around the lower present box
+    const sideRib1 = new THREE.Mesh(new THREE.BoxGeometry(0.468, 0.345, 0.082), ribbonMat);
+    const sideRib2 = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.345, 0.428), ribbonMat);
+    gift.add(sideRib1, sideRib2);
+
+    // Hinged lid pivot on the left top edge (x = -0.24) so the lid swings open sideways without blocking Santa's face!
+    const giftLidPivot = new THREE.Group();
+    giftLidPivot.position.set(-0.24, 0.18, 0);
+    gift.add(giftLidPivot);
+
     const lid = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.085, 0.44), giftFoilMat);
-    lid.position.y = 0.18;
+    lid.position.set(0.24, 0, 0);
     lid.castShadow = true;
-    gift.add(lid);
+    giftLidPivot.add(lid);
 
-    const rib1 = new THREE.Mesh(new THREE.BoxGeometry(0.495, 0.435, 0.082), ribbonMat);
-    rib1.position.y = 0.015;
-    const rib2 = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.435, 0.455), ribbonMat);
-    rib2.position.y = 0.015;
-    gift.add(rib1, rib2);
+    const lidRib1 = new THREE.Mesh(new THREE.BoxGeometry(0.495, 0.095, 0.082), ribbonMat);
+    lidRib1.position.set(0.24, 0.004, 0);
+    const lidRib2 = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.095, 0.455), ribbonMat);
+    lidRib2.position.set(0.24, 0.004, 0);
+    giftLidPivot.add(lidRib1, lidRib2);
 
-    // Rich 4-loop satin bow + center knot + cream gift tag!
+    // Rich 4-loop satin bow + center knot + cream gift tag riding on top of the hinged lid!
     const bowKnot = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), ribbonMat);
-    bowKnot.position.set(0, 0.255, 0);
-    gift.add(bowKnot);
+    bowKnot.position.set(0.24, 0.075, 0);
+    giftLidPivot.add(bowKnot);
     for (let b = 0; b < 4; b++) {
       const a = (b / 4) * Math.PI * 2 + 0.4;
       const loop = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.022, 10, 18), ribbonMat);
-      loop.position.set(Math.cos(a) * 0.068, 0.285, Math.sin(a) * 0.068);
+      loop.position.set(0.24 + Math.cos(a) * 0.068, 0.105, Math.sin(a) * 0.068);
       loop.rotation.set(0.35, -a + Math.PI / 2, 0);
-      gift.add(loop);
+      giftLidPivot.add(loop);
     }
     const tag = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.008, 0.068), tagMat);
-    tag.position.set(0.12, 0.23, 0.11);
+    tag.position.set(0.36, 0.05, 0.11);
     tag.rotation.y = 0.42;
-    gift.add(tag);
+    giftLidPivot.add(tag);
+
+    let symbiote: GoauldSymbioteRig | undefined;
+    if (isGoauld) {
+      // Dark interior opening + coiled articulated Goa'uld symbiote poised inside Goa'uld Santa's gift!
+      const recess = new THREE.Mesh(
+        new THREE.BoxGeometry(0.39, 0.02, 0.35),
+        new THREE.MeshStandardMaterial({ color: 0x0a070f, roughness: 0.96 }),
+      );
+      recess.position.set(0, 0.168, 0);
+      gift.add(recess);
+
+      symbiote = buildGoauldSymbioteRig();
+      gift.add(symbiote.root);
+    }
 
     return {
       root,
@@ -1516,6 +1796,9 @@ export class HolidayEasterEggManager {
       goauldEyeMaterials: isGoauld ? goauldEyeMaterials : undefined,
       goauldGlowSprites: isGoauld ? goauldGlowSprites : undefined,
       goauldEyeLight,
+      defaultEyeHex: isGoauld ? 0x152232 : undefined,
+      giftLidPivot: isGoauld ? giftLidPivot : undefined,
+      symbiote,
       walkSpeed: 7.4,
       baseYOffset: 0.0,
     };
@@ -1527,6 +1810,12 @@ export class HolidayEasterEggManager {
       if (rig) this.disposeGroup(rig.root);
     }
     this.cachedRigs = {};
+    if (this.serpentGuards) {
+      for (const guard of this.serpentGuards) {
+        this.disposeGroup(guard.root);
+      }
+      this.serpentGuards = null;
+    }
     if (this.ringRig) {
       this.disposeGroup(this.ringRig.root);
       this.ringRig = null;

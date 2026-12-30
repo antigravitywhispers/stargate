@@ -125,6 +125,12 @@
       "file": "cat_meow_random.mp3",
       "source": "ElevenLabs SFX v2 (holiday cat Easter egg playful curious trill-meow)"
     },
+    "cat_meow_goauld": {
+      "file": "cat_meow_goauld.mp3",
+      "durationSec": 1.82,
+      "loop": false,
+      "source": "Goa'uld-modulated deep booming System Lord cat meow"
+    },
     "santa_hohoho": {
       "file": "santa_hohoho.mp3",
       "source": "ElevenLabs SFX v2 (holiday Santa Easter egg jolly Ho Ho Ho)"

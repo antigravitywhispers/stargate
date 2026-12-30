@@ -3,6 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { STARGATE_DEPTH } from '../src/scene/stargate';
 import { IRIS_MAX_FRONT_Z, IRIS_MIN_BACK_Z, IRIS_Z } from '../src/scene/iris';
 import { computeEasterEggWalkPosition, createTaperedCurvedHatGeometry } from '../src/scene/easterEggs';
+import {
+  animateGoauldSymbioteInPresent,
+  buildGoauldSymbioteRig,
+  buildSerpentGuardJaffaRig,
+  computeSerpentGuardFormationOffset,
+} from '../src/scene/goauldModels';
 import { createEnvironments } from '../src/scene/environments';
 import stargateSrc from '../src/scene/stargate.ts?raw';
 import vfxSrc from '../src/scene/vfx.ts?raw';
@@ -70,7 +76,7 @@ describe('3D material & geometry invariants', () => {
     const snowEnv = envs.find((e) => e.id === 'snowy-forest')!;
     const bunkerEnv = envs.find((e) => e.id === 'sgc-bunker')!;
 
-    for (const kind of ['cat', 'santa', 'goauld-santa'] as const) {
+    for (const kind of ['cat', 'goauld-cat', 'santa', 'goauld-santa'] as const) {
       for (const exitSide of [-1, 1]) {
         for (let step = 0; step <= 100; step++) {
           const u = step / 100;
@@ -170,6 +176,48 @@ describe('3D material & geometry invariants', () => {
       expect(Math.abs(env.sampleGroundHeight(0, 0))).toBeLessThan(0.05);
       expect(Math.abs(env.sampleGroundHeight(0, 7.65))).toBeLessThan(0.05);
       expect(env.cameraBounds.maxRadius).toBeGreaterThan(10);
+    }
+  });
+
+  // Verifies Goa'uld Symbiote present emergence/wiggle/retraction and Serpent Guard Jaffa formation clearance.
+  it('animates the Goa\'uld symbiote cleanly out of and back into the present and keeps Serpent Guards clear of gate/ramp edges', () => {
+    const sym = buildGoauldSymbioteRig();
+    const lidPivot = new THREE.Group();
+
+    // Closed before emergence
+    animateGoauldSymbioteInPresent(sym, lidPivot, 0, 0);
+    expect(sym.root.visible).toBe(false);
+    expect(lidPivot.rotation.x).toBe(0);
+
+    // Mid-pause: lid swings cleanly open sideways, symbiote visible & raised, jaws opening, segments wiggling
+    animateGoauldSymbioteInPresent(sym, lidPivot, 0.5, 1.25);
+    expect(sym.root.visible).toBe(true);
+    expect(lidPivot.rotation.z).toBeGreaterThan(1.1);
+    expect(sym.root.position.y).toBeGreaterThan(0.05);
+    expect(sym.upperJaw.rotation.x).toBeLessThan(-0.1);
+    expect(sym.lowerJaw.rotation.x).toBeGreaterThan(0.1);
+
+    // Closed again at end of pause
+    animateGoauldSymbioteInPresent(sym, lidPivot, 1.0, 2.5);
+    expect(sym.root.visible).toBe(false);
+    expect(lidPivot.rotation.z).toBe(0);
+
+    // Serpent Guard Jaffa rig builds cleanly with 2 articulated legs, cobra helmet ruby eyes clearing helmet crown along +Z
+    const guard = buildSerpentGuardJaffaRig();
+    expect(guard.legs.length).toBe(2);
+    expect(guard.eyeMaterials.length).toBe(2);
+    const leftEye = guard.head.getObjectByName('SerpentGuardEyeLeft');
+    const rightEye = guard.head.getObjectByName('SerpentGuardEyeRight');
+    expect(leftEye).toBeDefined();
+    expect(rightEye).toBeDefined();
+    expect(leftEye!.position.z).toBeGreaterThan(0.22);
+    expect(rightEye!.position.z).toBeGreaterThan(0.22);
+
+    for (const side of [-1, 1] as const) {
+      const emergeOff = computeSerpentGuardFormationOffset(0.05, side, true);
+      expect(Math.abs(emergeOff.lateral)).toBeLessThan(0.75); // Clears Stargate inner stone ring at foot height
+      const bunkerOff = computeSerpentGuardFormationOffset(0.35, side, true);
+      expect(Math.abs(bunkerOff.lateral)).toBeLessThan(1.25); // Stays cleanly on SGC embarkation ramp
     }
   });
 });

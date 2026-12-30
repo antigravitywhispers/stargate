@@ -8,7 +8,11 @@ import { DhdModel, type DhdInteractiveHit } from './scene/dhd';
 import { StargateVfx, type KawooshMode } from './scene/vfx';
 import { WormholeTunnelScene } from './scene/wormholeTunnel';
 import { StargateIris } from './scene/iris';
-import { HolidayEasterEggManager, type EasterEggVisitorKind } from './scene/easterEggs';
+import {
+  HolidayEasterEggManager,
+  type EasterEggTriggerOptions,
+  type EasterEggVisitorKind,
+} from './scene/easterEggs';
 import { createEnvironments, type SceneEnvironment } from './scene/environments';
 import { StargateAudioEngine } from './audio/stargateAudio';
 import { DialController, type DialStateSnapshot } from './controller/dialController';
@@ -40,7 +44,11 @@ interface StargateDebugHandle {
   getEnvironmentIds: () => string[];
   setIrisClosed: (closed: boolean) => boolean;
   getIrisProgress: () => number;
-  triggerEasterEgg: (kind?: EasterEggVisitorKind) => EasterEggVisitorKind;
+  triggerEasterEgg: (
+    kind?: EasterEggVisitorKind,
+    options?: EasterEggTriggerOptions,
+  ) => EasterEggVisitorKind;
+  hasActiveSerpentGuards: () => boolean;
   setSpeedMultiplier: (m: number) => void;
   getDhdKeyScreenCoords: (glyphId: number) => { x: number; y: number } | null;
   getDhdDomeScreenCoords: () => { x: number; y: number } | null;
@@ -381,6 +389,7 @@ function bootstrap(): void {
     triggerIncomingWormhole: (label) => dialController.triggerIncomingConnection(label),
     closeWormhole: () => dialController.abortOrClose(),
     playCatMeow: () => audio.playCatMeow(),
+    playGoauldCatMeow: () => audio.playGoauldCatMeow(),
     playSantaHoHoHo: () => audio.playSantaHoHoHo(),
     playGoauldJaffaKree: () => audio.playGoauldJaffaKree(),
     playRingTransporter: () => audio.playRingTransporter(),
@@ -818,6 +827,9 @@ function bootstrap(): void {
     } else if (e.code === 'KeyM') {
       audio.unlock();
       easterEggs.trigger('cat');
+    } else if (e.code === 'KeyG') {
+      audio.unlock();
+      easterEggs.trigger('goauld-cat');
     } else if (e.code === 'Escape') dialController.abortOrClose();
     else {
       cameraController.setKeyState(e.code, true);
@@ -901,7 +913,9 @@ function bootstrap(): void {
     getEnvironmentIds: () => environments.map((e) => e.id),
     setIrisClosed: (closed: boolean) => toggleIris(closed),
     getIrisProgress: () => iris.getProgress(),
-    triggerEasterEgg: (kind?: EasterEggVisitorKind) => easterEggs.trigger(kind),
+    triggerEasterEgg: (kind?: EasterEggVisitorKind, options?: EasterEggTriggerOptions) =>
+      easterEggs.trigger(kind, options),
+    hasActiveSerpentGuards: () => easterEggs.hasActiveSerpentGuards(),
     setSpeedMultiplier: (m: number) => {
       speedMultiplier = Math.max(0.2, Math.min(12, m));
     },

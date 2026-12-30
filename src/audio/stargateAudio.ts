@@ -30,6 +30,7 @@ type ClipId =
   | 'cat_meow_throaty'
   | 'cat_meow_deep'
   | 'cat_meow_random'
+  | 'cat_meow_goauld'
   | 'santa_hohoho'
   | 'santa_jaffa_kree'
   | 'ring_transporter'
@@ -66,6 +67,7 @@ const CLIP_FILES: Readonly<Record<ClipId, string>> = {
   cat_meow_throaty: './audio/cat_meow_throaty.mp3',
   cat_meow_deep: './audio/cat_meow_deep.mp3',
   cat_meow_random: './audio/cat_meow_random.mp3',
+  cat_meow_goauld: './audio/cat_meow_goauld.mp3',
   santa_hohoho: './audio/santa_hohoho.mp3',
   santa_jaffa_kree: './audio/santa_jaffa_kree.mp3',
   ring_transporter: './audio/ring_transporter.mp3',
@@ -391,6 +393,13 @@ export class StargateAudioEngine {
       if (!this.playBufferOneShot('cat_meow', 0.92, 1.0)) {
         this.playFallbackTone(680, 0.28, 0.14);
       }
+    }
+  }
+
+  public playGoauldCatMeow(): void {
+    this.unlock();
+    if (!this.playBufferOneShot('cat_meow_goauld', 1.0, 1.0)) {
+      this.playFallbackTone(125, 0.7, 0.22);
     }
   }
 

@@ -410,7 +410,7 @@ def main() -> int:
         # Verify all audio clips in manifest.json + SFX audition options are served cleanly with HTTP 200
         import urllib.request
         m_data = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{http_port}/audio/manifest.json").read())
-        assert len(m_data.get("clips", {})) >= 25, f"Expected >=25 audio clips, got {len(m_data.get('clips', {}))}"
+        assert len(m_data.get("clips", {})) >= 27, f"Expected >=27 audio clips, got {len(m_data.get('clips', {}))}"
         for cid, info in m_data["clips"].items():
             raw = urllib.request.urlopen(f"http://127.0.0.1:{http_port}/audio/{info['file']}").read()
             assert len(raw) > 2000, f"Audio clip {cid} too small ({len(raw)} bytes)"
@@ -567,24 +567,25 @@ def main() -> int:
                 break
             time.sleep(0.05)
 
-        # Verify Goa'uld Santa does NOT open closed Iris (stays closed -> THUD impact, shuts down!)
-        client.execute_js("window.__stargateApp.setSpeedMultiplier(10.0);")
-        client.execute_js("window.__stargateApp.triggerEasterEgg('goauld-santa');")
-        deadline = time.time() + 8.0
-        while time.time() < deadline:
-            if client.execute_js("return window.__stargateApp.getState().phase;") == "ACTIVE":
-                break
-            time.sleep(0.06)
-        time.sleep(0.35)
-        assert client.execute_js("return window.__stargateApp.getIrisProgress();") > 0.9, (
-            "Iris should stay CLOSED for Goa'uld Santa!"
-        )
-        client.execute_js("window.__stargateApp.closeOrAbort();")
-        deadline = time.time() + 5.0
-        while time.time() < deadline:
-            if client.execute_js("return window.__stargateApp.getState().phase;") == "IDLE":
-                break
-            time.sleep(0.05)
+        # Verify Goa'uld Santa AND Goa'uld Cat do NOT open closed Iris (stay closed -> THUD impact!)
+        for blocked_kind in ("goauld-santa", "goauld-cat"):
+            client.execute_js("window.__stargateApp.setSpeedMultiplier(10.0);")
+            client.execute_js("window.__stargateApp.triggerEasterEgg(arguments[0]);", [blocked_kind])
+            deadline = time.time() + 8.0
+            while time.time() < deadline:
+                if client.execute_js("return window.__stargateApp.getState().phase;") == "ACTIVE":
+                    break
+                time.sleep(0.06)
+            time.sleep(0.35)
+            assert client.execute_js("return window.__stargateApp.getIrisProgress();") > 0.9, (
+                f"Iris should stay CLOSED for {blocked_kind}!"
+            )
+            client.execute_js("window.__stargateApp.closeOrAbort();")
+            deadline = time.time() + 5.0
+            while time.time() < deadline:
+                if client.execute_js("return window.__stargateApp.getState().phase;") == "IDLE":
+                    break
+                time.sleep(0.05)
 
         # Verify Good Santa DOES automatically open closed Iris ("Code received!")
         client.execute_js("window.__stargateApp.triggerEasterEgg('santa');")
@@ -609,23 +610,31 @@ def main() -> int:
             time.sleep(0.05)
         print("[PASS] Verified all-scenes Iris, kawoosh suppression when closed, Goa'uld THUD block, and Good Santa IDC auto-open!")
 
-        # 10. Verify ALL 3 Sculpted Holiday Incoming-Wormhole Easter Eggs (Cat, Santa, Goa'uld Santa!)
+        # 10. Verify ALL 4 Sculpted Holiday Incoming-Wormhole Easter Eggs (Cat, Goa'uld Cat, Santa, Goa'uld Santa + Symbiote + 2 Serpent Guards!)
         client.execute_js("window.__stargateApp.setCameraPreset('front');")
-        for kind, shot_name in [
-            ("cat", "13_easter_egg_cat.png"),
-            ("santa", "14_easter_egg_santa.png"),
-            ("goauld-santa", "15_easter_egg_goauld_santa.png"),
+        for kind, shot_name, trigger_opts, pause_wait in [
+            ("cat", "13_easter_egg_cat.png", None, 1.18),
+            ("goauld-cat", "15b_easter_egg_goauld_cat.png", None, 1.25),
+            ("santa", "14_easter_egg_santa.png", None, 1.18),
+            ("goauld-santa", "15_easter_egg_goauld_santa.png", {"forceSerpentGuards": True}, 1.24),
         ]:
             client.execute_js("window.__stargateApp.setSpeedMultiplier(10.0);")
-            client.execute_js("window.__stargateApp.triggerEasterEgg(arguments[0]);", [kind])
+            if trigger_opts is not None:
+                client.execute_js("window.__stargateApp.triggerEasterEgg(arguments[0], arguments[1]);", [kind, trigger_opts])
+            else:
+                client.execute_js("window.__stargateApp.triggerEasterEgg(arguments[0]);", [kind])
             deadline = time.time() + 14.0
             while time.time() < deadline:
                 if client.execute_js("return window.__stargateApp.getState().phase;") == "ACTIVE":
                     break
                 time.sleep(0.08)
+            if kind == "goauld-santa":
+                assert client.execute_js("return window.__stargateApp.hasActiveSerpentGuards();") is True, (
+                    "Expected 2 Serpent Guard Jaffa escort active when forceSerpentGuards=True!"
+                )
             # Let visitor walk straight out of the Event Horizon onto the Stargate pad & pause
             client.execute_js("window.__stargateApp.setSpeedMultiplier(3.0);")
-            time.sleep(1.18)
+            time.sleep(pause_wait)
             ep = SHOT_DIR / shot_name
             client.screenshot(ep)
             me, se = assert_non_blank_screenshot(ep)
@@ -646,6 +655,26 @@ def main() -> int:
             )
             assert hud_overflow == [], f"HUD top-left text overflow detected during {kind}: {hud_overflow}"
             print(f"[PASS] {shot_name} ({kind} Easter egg paused on Stargate pad, zero HUD overflow) rendered (mean={me:.1f}, std={se:.1f})")
+            if kind == "goauld-santa":
+                # Capture tight close-up of Goa'uld Santa + open present wiggling symbiote + 2 Serpent Guard Jaffa!
+                client.execute_js("window.__stargateApp.setSpeedMultiplier(0.25);")
+                client.execute_js("window.__stargateApp.setCameraPose([0.0, 2.05, 6.25], [0.0, 1.55, 2.45]);")
+                time.sleep(0.25)
+                ep_close = SHOT_DIR / "15c_goauld_santa_symbiote_guards_closeup.png"
+                client.screenshot(ep_close)
+                mc, sc = assert_non_blank_screenshot(ep_close)
+                print(f"[PASS] 15c_goauld_santa_symbiote_guards_closeup.png rendered (mean={mc:.1f}, std={sc:.1f})")
+                client.execute_js("window.__stargateApp.setCameraPreset('front');")
+            if kind == "goauld-cat":
+                # Capture close-up of Goa'uld Cat with glowing golden eyes & royal gold collar!
+                client.execute_js("window.__stargateApp.setSpeedMultiplier(0.25);")
+                client.execute_js("window.__stargateApp.setCameraPose([-0.35, 1.48, 4.35], [0.0, 1.18, 2.65]);")
+                time.sleep(0.22)
+                ep_gcat = SHOT_DIR / "15d_goauld_cat_closeup.png"
+                client.screenshot(ep_gcat)
+                mg, sg = assert_non_blank_screenshot(ep_gcat)
+                print(f"[PASS] 15d_goauld_cat_closeup.png rendered (mean={mg:.1f}, std={sg:.1f})")
+                client.execute_js("window.__stargateApp.setCameraPreset('front');")
             if kind == "cat":
                 # Also advance cat out into the snow & capture the 5 stepped dark-gunmetal SG-1 Transport Rings!
                 client.execute_js("window.__stargateApp.setSpeedMultiplier(6.0);")
