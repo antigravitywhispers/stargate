@@ -1225,4 +1225,9 @@ export class StargateVfx {
     this.backLight.intensity = (puddleEnergy * 4.8 + vortexEnergy * 3.5 + shutdownFlashBoost * 8.0) * shimmer;
     this.currentGateEnergy = Math.max(puddleEnergy, vortexEnergy, shutdownFlashBoost);
   }
+
+  /** Sends an outward liquid-surface ripple across the Event Horizon when emerging from a wormhole transit. */
+  public triggerTransitRipple(): void {
+    this.shockwaveTimer = 0;
+  }
 }

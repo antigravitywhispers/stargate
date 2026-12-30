@@ -83,6 +83,7 @@ export class CameraController {
     presets: readonly CameraPreset[],
     bounds: EnvironmentCameraBounds,
     sampleGroundHeight: (x: number, z: number) => number,
+    skipPresetReset = false,
   ): void {
     this.presets.clear();
     for (const p of presets) {
@@ -91,14 +92,73 @@ export class CameraController {
     this.bounds = bounds;
     this.sampleGroundHeight = sampleGroundHeight;
     this.controls.maxDistance = bounds.maxRadius;
-    const targetPreset = this.activePresetId && this.presets.has(this.activePresetId) ? this.activePresetId : 'dhd';
-    this.applyPresetImmediate(targetPreset);
+    if (!skipPresetReset) {
+      const targetPreset = this.activePresetId && this.presets.has(this.activePresetId) ? this.activePresetId : 'dhd';
+      this.applyPresetImmediate(targetPreset);
+    }
+  }
+
+  public isTransitioning(): boolean {
+    return this.transition !== null;
+  }
+
+  public setPoseImmediate(
+    pos: readonly [number, number, number],
+    target: readonly [number, number, number],
+  ): void {
+    this.transition = null;
+    this.camera.position.set(pos[0], pos[1], pos[2]);
+    this.controls.target.set(target[0], target[1], target[2]);
+    this.controls.update();
+    if (this.activePresetId !== '') {
+      this.activePresetId = '';
+      this.onPresetChange?.(null);
+    }
+  }
+
+  /**
+   * Places the camera right at the shimmering front threshold of the destination Stargate
+   * looking outward into the new world, then smoothly steps/glides forward off the platform.
+   */
+  public emergeFromGate(
+    gateGroup: THREE.Object3D,
+    entryLocalX: number,
+    entryLocalY: number,
+    duration = 1.15,
+  ): void {
+    gateGroup.updateMatrixWorld(true);
+    const clampedX = THREE.MathUtils.clamp(entryLocalX, -1.15, 1.15);
+    const startY = THREE.MathUtils.clamp(entryLocalY, 1.95, 3.45);
+    const endY = THREE.MathUtils.clamp(startY * 0.4 + 2.15 * 0.6, 1.95, 2.55);
+
+    const startPos = gateGroup.localToWorld(new THREE.Vector3(clampedX, startY, 0.18));
+    const startTarget = gateGroup.localToWorld(new THREE.Vector3(clampedX * 0.45, startY - 0.24, 5.8));
+    const endPos = gateGroup.localToWorld(new THREE.Vector3(clampedX * 0.35, endY, 3.35));
+    const endTarget = gateGroup.localToWorld(new THREE.Vector3(clampedX * 0.15, endY - 0.34, 8.8));
+
+    this.camera.position.copy(startPos);
+    this.controls.target.copy(startTarget);
+    this.controls.update();
+
+    this.transition = {
+      startPos,
+      startTarget,
+      endPos,
+      endTarget,
+      elapsed: 0,
+      duration,
+    };
+    if (this.activePresetId !== '') {
+      this.activePresetId = '';
+      this.onPresetChange?.(null);
+    }
   }
 
   public setKeyState(code: string, down: boolean): void {
     if (down) {
+      const isFreshPress = !this.pressedKeys.has(code);
       this.pressedKeys.add(code);
-      if (this.transition) {
+      if (isFreshPress && this.transition) {
         this.transition = null;
       }
       if (this.activePresetId !== '') {

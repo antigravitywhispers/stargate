@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CANONICAL_ADDRESSES, drawGlyph, GLYPH_BY_ID } from './data/glyphs';
 import { createProceduralTextures } from './scene/textures';
-import { StargateModel } from './scene/stargate';
+import { STARGATE_CENTER_Y, STARGATE_INNER_RADIUS, StargateModel } from './scene/stargate';
 import { DhdModel, type DhdInteractiveHit } from './scene/dhd';
 import { StargateVfx, type KawooshMode } from './scene/vfx';
 import { StargateIris } from './scene/iris';
@@ -11,6 +11,7 @@ import { HolidayEasterEggManager, type EasterEggVisitorKind } from './scene/east
 import { createEnvironments, type SceneEnvironment } from './scene/environments';
 import { StargateAudioEngine } from './audio/stargateAudio';
 import { DialController, type DialStateSnapshot } from './controller/dialController';
+import { chooseTransitDestination, detectEventHorizonCrossing } from './controller/wormholeTransit';
 import { CameraController } from './camera/cameraController';
 
 interface StargateDebugHandle {
@@ -23,7 +24,10 @@ interface StargateDebugHandle {
   pressDome: () => void;
   closeOrAbort: () => void;
   setCameraPreset: (id: string) => void;
+  setCameraPose: (pos: [number, number, number], target: [number, number, number]) => void;
   getCameraPosition: () => [number, number, number];
+  getCameraTarget: () => [number, number, number];
+  isWormholeTransiting: () => boolean;
   setEnvironment: (id: string) => boolean;
   getEnvironmentId: () => string;
   getEnvironmentIds: () => string[];
@@ -211,6 +215,7 @@ function bootstrap(): void {
   const hoverReadout = document.getElementById('hover-readout')!;
   const hoverGlyphCanvas = document.getElementById('hover-glyph-canvas') as HTMLCanvasElement;
   const hoverGlyphLabel = document.getElementById('hover-glyph-label')!;
+  const transitOverlay = document.getElementById('wormhole-transit-overlay');
   const camButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.cam-btn'));
 
   // Build 7 HUD chevron glyph slots
@@ -378,10 +383,34 @@ function bootstrap(): void {
     },
   );
 
-  const switchEnvironment = (envId: string): boolean => {
+  let prevCamGateLocal: THREE.Vector3 | null = null;
+  const tmpCamGateLocal = new THREE.Vector3();
+  let transitInProgress = false;
+  let transitCooldown = 0;
+  let transitSwapTimer: number | null = null;
+  let transitFinishTimer: number | null = null;
+
+  const clearPendingTransitTimers = (): void => {
+    if (transitSwapTimer !== null) {
+      window.clearTimeout(transitSwapTimer);
+      transitSwapTimer = null;
+    }
+    if (transitFinishTimer !== null) {
+      window.clearTimeout(transitFinishTimer);
+      transitFinishTimer = null;
+    }
+  };
+
+  const switchEnvironment = (envId: string, options?: { skipCameraReset?: boolean }): boolean => {
     const nextEnv = environments.find((e) => e.id === envId);
     if (!nextEnv) return false;
-    if (nextEnv === activeEnv) return true;
+    const skipCameraReset = options?.skipCameraReset ?? false;
+    if (nextEnv === activeEnv) {
+      if (!skipCameraReset) {
+        prevCamGateLocal = null;
+      }
+      return true;
+    }
 
     activeEnv.dispose(scene);
     activeEnv = nextEnv;
@@ -398,11 +427,55 @@ function bootstrap(): void {
       activeEnv.cameraPresets,
       activeEnv.cameraBounds,
       (x, z) => activeEnv.sampleGroundHeight(x, z),
+      skipCameraReset,
     );
     if (sceneSelect && sceneSelect.value !== activeEnv.id) {
       sceneSelect.value = activeEnv.id;
     }
+    prevCamGateLocal = null;
     return true;
+  };
+
+  const beginWormholeTransit = (entryLocalX: number, entryLocalY: number): void => {
+    if (transitInProgress) return;
+    const snap = dialController.getSnapshot();
+    const envIds = environments.map((e) => e.id);
+    const destEnvId = chooseTransitDestination(activeEnv.id, envIds, snap.activeDestination);
+
+    clearPendingTransitTimers();
+    transitInProgress = true;
+    transitCooldown = 2.4;
+    audio.playGateTravel();
+
+    if (transitOverlay) {
+      transitOverlay.classList.remove('is-emerging');
+      // Force layout flush so rapid consecutive transits re-trigger the enter transition cleanly
+      void transitOverlay.offsetWidth;
+      transitOverlay.classList.add('is-entering');
+    }
+
+    transitSwapTimer = window.setTimeout(() => {
+      transitSwapTimer = null;
+      easterEggs.clearImmediate();
+      switchEnvironment(destEnvId, { skipCameraReset: true });
+      vfx.triggerTransitRipple();
+      cameraController.emergeFromGate(stargate.group, entryLocalX, entryLocalY, 1.15);
+
+      stargate.group.updateMatrixWorld(true);
+      prevCamGateLocal = stargate.group.worldToLocal(camera.position.clone());
+      statusMessage.textContent = `Stepped through the Stargate — arrived at ${activeEnv.name}!`;
+
+      if (transitOverlay) {
+        transitOverlay.classList.remove('is-entering');
+        transitOverlay.classList.add('is-emerging');
+      }
+
+      transitFinishTimer = window.setTimeout(() => {
+        transitFinishTimer = null;
+        transitInProgress = false;
+        transitOverlay?.classList.remove('is-emerging');
+      }, 740);
+    }, 165);
   };
 
   if (sceneSelect) {
@@ -695,8 +768,20 @@ function bootstrap(): void {
     },
     pressDome: () => dialController.pressDhdDome(),
     closeOrAbort: () => dialController.abortOrClose(),
-    setCameraPreset: (id: string) => cameraController.applyPresetImmediate(id),
+    setCameraPreset: (id: string) => {
+      cameraController.applyPresetImmediate(id);
+      prevCamGateLocal = null;
+    },
+    setCameraPose: (pos: [number, number, number], target: [number, number, number]) => {
+      cameraController.setPoseImmediate(pos, target);
+    },
     getCameraPosition: () => [camera.position.x, camera.position.y, camera.position.z],
+    getCameraTarget: () => [
+      cameraController.controls.target.x,
+      cameraController.controls.target.y,
+      cameraController.controls.target.z,
+    ],
+    isWormholeTransiting: () => transitInProgress,
     setEnvironment: (id: string) => switchEnvironment(id),
     getEnvironmentId: () => activeEnv.id,
     getEnvironmentIds: () => environments.map((e) => e.id),
@@ -736,6 +821,39 @@ function bootstrap(): void {
     dhd.update(dt, elapsed);
     activeEnv.update(dt, elapsed, gateEnergy);
     cameraController.update(rawDt);
+
+    if (transitCooldown > 0) {
+      transitCooldown = Math.max(0, transitCooldown - rawDt);
+    }
+
+    stargate.group.updateMatrixWorld(true);
+    stargate.group.worldToLocal(tmpCamGateLocal.copy(camera.position));
+
+    if (
+      prevCamGateLocal !== null &&
+      !transitInProgress &&
+      transitCooldown <= 0 &&
+      !cameraController.isTransitioning()
+    ) {
+      const snap = dialController.getSnapshot();
+      if (snap.phase === 'ACTIVE' && !iris.isBlockingKawoosh()) {
+        const crossing = detectEventHorizonCrossing(
+          prevCamGateLocal,
+          tmpCamGateLocal,
+          STARGATE_CENTER_Y,
+          STARGATE_INNER_RADIUS,
+        );
+        if (crossing.crossed) {
+          beginWormholeTransit(crossing.entryX, crossing.entryY);
+        }
+      }
+    }
+
+    if (prevCamGateLocal === null) {
+      prevCamGateLocal = tmpCamGateLocal.clone();
+    } else {
+      prevCamGateLocal.copy(tmpCamGateLocal);
+    }
 
     if (lastHoverHit?.kind === 'dome') {
       const snap = dialController.getSnapshot();

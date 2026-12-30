@@ -138,6 +138,12 @@
       "file": "ring_transporter.mp3",
       "durationSec": 5.94,
       "source": "Zedge (SG-1 Ring Transporter activation, flash, and ring drop)"
+    },
+    "gate_travel": {
+      "file": "gate_travel.mp3",
+      "durationSec": 2.35,
+      "loop": false,
+      "source": "Authentic SG-1 Event Horizon step-through splash and wormhole transit whoosh"
     }
   }
 }
