@@ -2,7 +2,14 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { STARGATE_DEPTH } from '../src/scene/stargate';
 import { IRIS_MAX_FRONT_Z, IRIS_MIN_BACK_Z, IRIS_Z } from '../src/scene/iris';
-import { computeEasterEggWalkPosition, createTaperedCurvedHatGeometry } from '../src/scene/easterEggs';
+import {
+  computeEasterEggWalkPosition,
+  createTaperedCurvedHatGeometry,
+  HolidayEasterEggManager,
+} from '../src/scene/easterEggs';
+import { StargateVfx } from '../src/scene/vfx';
+import type { ProceduralTextureSet } from '../src/scene/textures';
+import easterEggsSrc from '../src/scene/easterEggs.ts?raw';
 import {
   animateGoauldSymbioteInPresent,
   buildGoauldSymbioteRig,
@@ -39,18 +46,67 @@ describe('3D material & geometry invariants', () => {
     expect(matBlock).toContain('gl_FragColor = vec4(col, 1.0);');
   });
 
-  // Verifies hidden VFX meshes are pre-compiled via renderer.compile() at startup to prevent first-activation stalls.
-  it('pre-warms hidden VFX shaders with renderer.compile() during bootstrap', () => {
+  // Verifies hidden VFX meshes are pre-compiled safely via 3-arg renderer.compile(this.group, camera, scene),
+  // keeping heavy GLSL3 SDF detached by default so Chrome Mobile GPUs never hit shader-compile watchdogs!
+  it('pre-warms hidden VFX shaders safely and isolates heavy SDF + late lights from mobile startup', () => {
     const prewarmBlock = vfxSrc.slice(
       vfxSrc.indexOf('public prewarm('),
       vfxSrc.indexOf('public setIrisBlocking('),
     );
     expect(prewarmBlock).toContain('this.horizonMesh.visible = true');
-    expect(prewarmBlock).toContain('this.sdfMesh.visible = includeSdf');
     expect(prewarmBlock).toContain('this.flashMesh.visible = true');
     expect(prewarmBlock).toContain('this.sprayPoints.visible = true');
-    expect(prewarmBlock).toContain('renderer.compile(scene, camera)');
+    expect(prewarmBlock).toContain('renderer.compile(this.group, camera, scene)');
+    expect(prewarmBlock).not.toContain('renderer.compile(scene, camera)');
+
+    // Instantiate StargateVfx with mock textures to verify sdfMesh starts detached and toggles cleanly
+    const dummyTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1) as unknown as THREE.CanvasTexture;
+    const mockTextures: ProceduralTextureSet = {
+      naquadahMap: dummyTex,
+      naquadahBump: dummyTex,
+      stoneMap: dummyTex,
+      stoneBump: dummyTex,
+      snowBump: dummyTex,
+      softParticleMap: dummyTex,
+      glowHaloMap: dummyTex,
+    };
+    const vfx = new StargateVfx(mockTextures, true);
+    expect(vfx.group.getObjectByName('KawooshSdfVolume')).toBeUndefined();
+    vfx.setKawooshMode('sdf');
+    expect(vfx.group.getObjectByName('KawooshSdfVolume')).toBeDefined();
+    vfx.setKawooshMode('classic');
+    expect(vfx.group.getObjectByName('KawooshSdfVolume')).toBeUndefined();
+
+    // Verify HolidayEasterEggManager pre-attaches ONE shared PointLight at construction and never adds late PointLights
+    const pointLightCtorCount = (easterEggsSrc.match(/new THREE\.PointLight\(/g) ?? []).length;
+    expect(pointLightCtorCount).toBe(1);
+    const noop = () => {};
+    const easter = new HolidayEasterEggManager({
+      isGateIdle: () => true,
+      isGateActive: () => false,
+      isSgcBunker: () => false,
+      isIrisClosed: () => false,
+      openIrisForVisitor: noop,
+      triggerIncomingWormhole: noop,
+      closeWormhole: noop,
+      playCatMeow: noop,
+      playGoauldCatMeow: noop,
+      playShibaBark: noop,
+      playSantaHoHoHo: noop,
+      playGoauldJaffaKree: noop,
+      playRingTransporter: noop,
+      playCodeReceived: noop,
+      playIrisThud: noop,
+      triggerIrisImpact: noop,
+      getCameraPosition: () => new THREE.Vector3(0, 2, 10),
+      sampleGroundHeight: () => 0,
+    });
+    expect(easter.group.getObjectByName('EasterEggSharedAccentLight')).toBeInstanceOf(THREE.PointLight);
+    expect(easterEggsSrc).toContain('renderer.compile(this.group, camera, scene)');
+
     expect(mainSrc).toContain('vfx.prewarm(renderer, scene, camera');
+    expect(mainSrc).toContain('audio.preload(isMobile)');
+    expect(mainSrc).toContain('if (!isMobile)');
     expect(mainSrc).toContain('easterEggs.prewarm(renderer, scene, camera)');
     // Ensure prewarm is NOT accidentally re-invoked every frame inside animate()
     const animateBody = mainSrc.slice(

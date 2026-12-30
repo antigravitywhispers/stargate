@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Stargate SG-1 — Interactive 3D Milky Way Gate &amp; DHD</title>
     <meta
       name="description"
@@ -74,6 +74,30 @@
           <button id="btn-help" class="hud-btn hud-btn-icon" type="button" aria-expanded="false" title="Controls &amp; help">
             ?
           </button>
+
+          <button
+            id="btn-visitor-menu"
+            class="hud-btn hud-btn-icon hud-btn-discreet mobile-only-btn"
+            type="button"
+            aria-expanded="false"
+            aria-controls="visitor-menu"
+            aria-label="Incoming visitors"
+            title="Incoming visitors"
+          >
+            ✦
+          </button>
+        </div>
+
+        <div id="visitor-menu" class="visitor-menu" role="menu" aria-label="Incoming visitors" hidden>
+          <div class="visitor-menu-header">Incoming Visitors</div>
+          <div class="visitor-menu-grid">
+            <button class="visitor-menu-item" type="button" role="menuitem" data-visitor="random">Random</button>
+            <button class="visitor-menu-item" type="button" role="menuitem" data-visitor="cat">Holiday Cat</button>
+            <button class="visitor-menu-item" type="button" role="menuitem" data-visitor="goauld-cat">Goa'uld Cat</button>
+            <button class="visitor-menu-item" type="button" role="menuitem" data-visitor="shiba">Shiba Inu</button>
+            <button class="visitor-menu-item" type="button" role="menuitem" data-visitor="santa">Santa Claus</button>
+            <button class="visitor-menu-item" type="button" role="menuitem" data-visitor="goauld-santa">Goa'uld Santa</button>
+          </div>
         </div>
 
         <div id="help-drawer" class="help-drawer" hidden>
@@ -102,10 +126,11 @@
         </nav>
       </footer>
 
-      <!-- Fallback WebGL error banner (hidden unless WebGL fails) -->
+      <!-- Fallback WebGL error banner (hidden unless WebGL fails or context cannot restore) -->
       <div id="webgl-error" class="webgl-error" hidden>
         <h2>WebGL Rendering Unavailable</h2>
         <p id="webgl-error-text">Your browser could not initialize a 3D WebGL context.</p>
+        <button id="btn-webgl-reload" class="hud-btn hud-btn-cyan" type="button">Reload 3D Scene</button>
       </div>
     </div>
 

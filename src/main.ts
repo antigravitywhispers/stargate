@@ -69,20 +69,40 @@ function showWebGLError(message: string): void {
   }
 }
 
+function hideWebGLError(): void {
+  const banner = document.getElementById('webgl-error');
+  if (banner) {
+    banner.hidden = true;
+  }
+}
+
+function getViewportSize(): { width: number; height: number } {
+  const vv = window.visualViewport;
+  const width = Math.max(1, Math.round(vv?.width ?? window.innerWidth));
+  const height = Math.max(1, Math.round(vv?.height ?? window.innerHeight));
+  return { width, height };
+}
+
 function bootstrap(): void {
   const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement | null;
   if (!canvas) return;
 
+  const btnWebglReload = document.getElementById('btn-webgl-reload') as HTMLButtonElement | null;
+  btnWebglReload?.addEventListener('click', () => window.location.reload());
+
   const isMobile =
     /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
     (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+  document.body.classList.toggle('is-mobile', isMobile);
 
-  // --- 1. RENDERER (with mobile-safe fallback so phones never crash or stall WebGL startup) ---
+  // --- 1. RENDERER (with mobile-safe fallback so Chrome Mobile / iOS GPUs never stall or fail context init) ---
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: !isMobile,
+      alpha: false,
+      stencil: false,
       powerPreference: isMobile ? 'default' : 'high-performance',
     });
   } catch {
@@ -90,20 +110,51 @@ function bootstrap(): void {
       renderer = new THREE.WebGLRenderer({
         canvas,
         antialias: false,
-        powerPreference: 'default',
+        alpha: false,
+        stencil: false,
+        powerPreference: 'low-power',
       });
-    } catch (err) {
-      showWebGLError(`Could not start WebGL renderer: ${String(err)}`);
-      return;
+    } catch {
+      try {
+        renderer = new THREE.WebGLRenderer({
+          canvas,
+          antialias: false,
+          powerPreference: 'default',
+        });
+      } catch (err) {
+        showWebGLError(`Could not start WebGL renderer: ${String(err)}`);
+        return;
+      }
     }
   }
 
+  let contextLost = false;
+  let contextLostTimer: number | null = null;
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
+    contextLost = true;
+    if (contextLostTimer === null) {
+      contextLostTimer = window.setTimeout(() => {
+        if (contextLost) {
+          showWebGLError(
+            'Graphics context was paused by the browser. Tap Reload 3D Scene to restore the Stargate.',
+          );
+        }
+      }, 2500);
+    }
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    contextLost = false;
+    if (contextLostTimer !== null) {
+      window.clearTimeout(contextLostTimer);
+      contextLostTimer = null;
+    }
+    hideWebGLError();
   });
 
+  const initialViewport = getViewportSize();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(initialViewport.width, initialViewport.height);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.enabled = !isMobile;
@@ -132,7 +183,7 @@ function bootstrap(): void {
 
   const camera = new THREE.PerspectiveCamera(
     56,
-    window.innerWidth / Math.max(1, window.innerHeight),
+    initialViewport.width / initialViewport.height,
     0.1,
     220,
   );
@@ -161,7 +212,7 @@ function bootstrap(): void {
   stargate.group.rotation.y = activeEnv.placement.gateRotationY;
   scene.add(stargate.group);
 
-  const vfx = new StargateVfx(textures);
+  const vfx = new StargateVfx(textures, isMobile);
   stargate.group.add(vfx.group);
 
   const wormholeTunnel = new WormholeTunnelScene();
@@ -212,9 +263,9 @@ function bootstrap(): void {
   };
   syncHeroPropsForEnvironment(activeEnv);
 
-  // --- 5. SAMPLE-BACKED WEB AUDIO ENGINE (deferred 120ms so initial 3D paint isn't bandwidth-contested) ---
+  // --- 5. SAMPLE-BACKED WEB AUDIO ENGINE (batched core-only preload on mobile to avoid network/decode bursts) ---
   const audio = new StargateAudioEngine();
-  window.setTimeout(() => audio.preload(), 120);
+  window.setTimeout(() => audio.preload(isMobile), isMobile ? 650 : 120);
 
   // --- 6. HUD ELEMENTS ---
   const statusBadge = document.getElementById('gate-status-badge')!;
@@ -229,6 +280,11 @@ function bootstrap(): void {
   const muteIcon = document.getElementById('mute-icon')!;
   const btnHelp = document.getElementById('btn-help') as HTMLButtonElement;
   const helpDrawer = document.getElementById('help-drawer')!;
+  const btnVisitorMenu = document.getElementById('btn-visitor-menu') as HTMLButtonElement | null;
+  const visitorMenu = document.getElementById('visitor-menu') as HTMLDivElement | null;
+  const visitorMenuItems = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('.visitor-menu-item[data-visitor]'),
+  );
   const hoverReadout = document.getElementById('hover-readout')!;
   const hoverGlyphCanvas = document.getElementById('hover-glyph-canvas') as HTMLCanvasElement;
   const hoverGlyphLabel = document.getElementById('hover-glyph-label')!;
@@ -713,6 +769,11 @@ function bootstrap(): void {
     btnDialPreset.blur();
   });
 
+  const sdfSupported = renderer.capabilities.isWebGL2;
+  if (btnKawooshMode && !sdfSupported) {
+    btnKawooshMode.hidden = true;
+  }
+
   const syncKawooshModeUi = (): void => {
     if (!btnKawooshMode) return;
     const isSdf = vfx.getKawooshMode() === 'sdf';
@@ -723,6 +784,7 @@ function bootstrap(): void {
 
   if (btnKawooshMode) {
     btnKawooshMode.addEventListener('click', () => {
+      if (!sdfSupported) return;
       const next: KawooshMode = vfx.getKawooshMode() === 'classic' ? 'sdf' : 'classic';
       vfx.setKawooshMode(next);
       syncKawooshModeUi();
@@ -758,12 +820,54 @@ function bootstrap(): void {
     btnMute.blur();
   });
 
+  const setVisitorMenuOpen = (open: boolean): void => {
+    if (!visitorMenu || !btnVisitorMenu) return;
+    visitorMenu.hidden = !open;
+    btnVisitorMenu.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open && !helpDrawer.hidden) {
+      helpDrawer.hidden = true;
+      btnHelp.setAttribute('aria-expanded', 'false');
+    }
+  };
+
   btnHelp.addEventListener('click', () => {
     const open = helpDrawer.hidden;
     helpDrawer.hidden = !open;
     btnHelp.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) setVisitorMenuOpen(false);
     btnHelp.blur();
   });
+
+  if (btnVisitorMenu && visitorMenu) {
+    btnVisitorMenu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setVisitorMenuOpen(visitorMenu.hidden);
+      btnVisitorMenu.blur();
+    });
+
+    for (const item of visitorMenuItems) {
+      item.addEventListener('click', (e) => {
+        e.stopPropagation();
+        audio.unlock();
+        const choice = item.dataset.visitor;
+        if (choice === 'random' || !choice) {
+          easterEggs.trigger();
+        } else {
+          easterEggs.trigger(choice as EasterEggVisitorKind);
+        }
+        setVisitorMenuOpen(false);
+        item.blur();
+      });
+    }
+
+    document.addEventListener('pointerdown', (e) => {
+      if (visitorMenu.hidden) return;
+      const target = e.target as Node | null;
+      if (target && !visitorMenu.contains(target) && !btnVisitorMenu.contains(target)) {
+        setVisitorMenuOpen(false);
+      }
+    });
+  }
 
   for (const btn of camButtons) {
     btn.addEventListener('click', () => {
@@ -834,8 +938,14 @@ function bootstrap(): void {
     } else if (e.code === 'KeyG') {
       audio.unlock();
       easterEggs.trigger('goauld-cat');
-    } else if (e.code === 'Escape') dialController.abortOrClose();
-    else {
+    } else if (e.code === 'Escape') {
+      if (visitorMenu && !visitorMenu.hidden) {
+        setVisitorMenuOpen(false);
+      } else {
+        easterEggs.clearImmediate();
+        dialController.abortOrClose();
+      }
+    } else {
       cameraController.setKeyState(e.code, true);
     }
   });
@@ -848,13 +958,16 @@ function bootstrap(): void {
     cameraController.clearKeys();
   });
 
-  window.addEventListener('resize', () => {
-    const w = window.innerWidth;
-    const h = Math.max(1, window.innerHeight);
-    camera.aspect = w / h;
+  const handleResize = (): void => {
+    const { width, height } = getViewportSize();
+    camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    renderer.setSize(w, h);
-  });
+    renderer.setSize(width, height);
+  };
+
+  window.addEventListener('resize', handleResize);
+  window.addEventListener('orientationchange', handleResize);
+  window.visualViewport?.addEventListener('resize', handleResize);
 
   // --- 11. ANIMATION LOOP ---
   let speedMultiplier = 1.0;
@@ -896,7 +1009,10 @@ function bootstrap(): void {
       return dialController.pressDhdGlyph(glyphId, glyphId - 2, glyphId <= 20);
     },
     pressDome: () => dialController.pressDhdDome(),
-    closeOrAbort: () => dialController.abortOrClose(),
+    closeOrAbort: () => {
+      easterEggs.clearImmediate();
+      dialController.abortOrClose();
+    },
     setCameraPreset: (id: string) => {
       cameraController.applyPresetImmediate(id);
       prevCamGateLocal = null;
@@ -961,6 +1077,8 @@ function bootstrap(): void {
       oneWayHintCooldown = Math.max(0, oneWayHintCooldown - rawDt);
     }
 
+    if (contextLost) return;
+
     if (wormholeTunnel.isActive()) {
       wormholeTunnel.render(renderer, camera.aspect, rawDt);
       return;
@@ -1014,25 +1132,36 @@ function bootstrap(): void {
     renderer.render(scene, camera);
   };
 
-  // Render first frame immediately for snappy time-to-first-paint, then pre-warm hidden VFX & cached
-  // Easter egg visitor/Ring Transporter shaders right away so first activation & travel have ZERO compile hitch!
-  // On mobile GPUs, stagger prewarm and defer heavy SDF raymarch compilation until toggled to prevent watchdog kills.
+  // Render first frame immediately for snappy time-to-first-paint, then pre-warm hidden VFX shaders cleanly.
+  // On mobile GPUs (Chrome Android / iOS), stagger lightweight compiles across separate ticks, keep the heavy
+  // GLSL3 SDF raymarcher detached until toggled, and build Easter egg visitors lazily on demand (never at boot!).
   renderer.render(scene, camera);
   window.setTimeout(() => {
+    if (contextLost) return;
     try {
       vfx.prewarm(renderer, scene, camera, !isMobile);
+    } catch {
+      // Ignore optional prewarm errors on restricted mobile drivers
+    }
+  }, isMobile ? 220 : 60);
+  window.setTimeout(() => {
+    if (contextLost) return;
+    try {
       wormholeTunnel.prewarm(renderer);
     } catch {
       // Ignore optional prewarm errors on restricted mobile drivers
     }
-  }, isMobile ? 160 : 60);
-  window.setTimeout(() => {
-    try {
-      easterEggs.prewarm(renderer, scene, camera);
-    } catch {
-      // Ignore optional prewarm errors
-    }
-  }, isMobile ? 420 : 90);
+  }, isMobile ? 480 : 90);
+  if (!isMobile) {
+    window.setTimeout(() => {
+      if (contextLost) return;
+      try {
+        easterEggs.prewarm(renderer, scene, camera);
+      } catch {
+        // Ignore optional prewarm errors
+      }
+    }, 140);
+  }
 
   requestAnimationFrame(animate);
 }

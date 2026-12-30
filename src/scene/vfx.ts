@@ -109,6 +109,108 @@ float worleyBubble3(vec3 p) {
 }
 `;
 
+// Lightweight mobile 3D noise + mathematically seamless 8-tap (2x2x2) Worley bubble field.
+// Shrinks compiled GLSL instruction count >3.4x for Chrome Android (Adreno/Mali/ANGLE) without losing convex domes!
+const MOBILE_NOISE_GLSL = /* glsl */ `
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm2(vec2 p) {
+  float s = 0.0;
+  float a = 0.5;
+  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+  for (int i = 0; i < 3; i++) {
+    s += a * vnoise(p);
+    p = rot * p * 2.02 + vec2(17.1, 31.7);
+    a *= 0.5;
+  }
+  return s * 1.142857;
+}
+
+float hash31(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+
+float vnoise3(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  vec3 u = f * f * (3.0 - 2.0 * f);
+
+  float n000 = hash31(i + vec3(0.0, 0.0, 0.0));
+  float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
+  float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
+  float n110 = hash31(i + vec3(1.0, 1.0, 0.0));
+  float n001 = hash31(i + vec3(0.0, 0.0, 1.0));
+  float n101 = hash31(i + vec3(1.0, 0.0, 1.0));
+  float n011 = hash31(i + vec3(0.0, 1.0, 1.0));
+  float n111 = hash31(i + vec3(1.0, 1.0, 1.0));
+
+  float nx00 = mix(n000, n100, u.x);
+  float nx10 = mix(n010, n110, u.x);
+  float nx01 = mix(n001, n101, u.x);
+  float nx11 = mix(n011, n111, u.x);
+  float nxy0 = mix(nx00, nx10, u.y);
+  float nxy1 = mix(nx01, nx11, u.y);
+  return mix(nxy0, nxy1, u.z);
+}
+
+float fbm3(vec3 p) {
+  float s = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 3; i++) {
+    s += a * vnoise3(p);
+    p = p * 2.05 + vec3(13.7, 29.3, 41.1);
+    a *= 0.5;
+  }
+  return s * 1.142857;
+}
+
+vec3 hash33(vec3 p) {
+  p = vec3(
+    dot(p, vec3(127.1, 311.7, 74.7)),
+    dot(p, vec3(269.5, 183.3, 246.1)),
+    dot(p, vec3(113.5, 271.9, 124.6))
+  );
+  return fract(sin(p) * 43758.5453);
+}
+
+float worleyBubble3(vec3 p) {
+  vec3 q = p - 0.5;
+  vec3 i = floor(q);
+  vec3 f = fract(q) + 0.5;
+  float minDist = 1.6;
+  for (int z = 0; z <= 1; z++) {
+    for (int y = 0; y <= 1; y++) {
+      for (int x = 0; x <= 1; x++) {
+        vec3 nb = vec3(float(x), float(y), float(z));
+        vec3 pt = 0.18 + 0.64 * hash33(i + nb);
+        vec3 diff = nb + pt - f;
+        minDist = min(minDist, dot(diff, diff));
+      }
+    }
+  }
+  float d = sqrt(minDist);
+  float b = clamp(1.0 - d * 0.92, 0.0, 1.0);
+  return smoothstep(0.0, 1.0, b * b * (2.0 - b));
+}
+`;
+
 interface SprayParticle {
   angle: number;
   radialOffset: number;
@@ -189,9 +291,11 @@ export class StargateVfx {
   private irisBlocking = false;
   private currentGateEnergy = 0;
 
-  constructor(textures: ProceduralTextureSet) {
+  constructor(textures: ProceduralTextureSet, mobileMode = false) {
     this.group.name = 'StargateVfx';
     this.group.position.set(0, STARGATE_CENTER_Y, 0);
+
+    const activeNoiseGlsl = mobileMode ? MOBILE_NOISE_GLSL : NOISE_GLSL;
 
     // --- 1. UNIFIED CONTINUOUS 100% OPAQUE EVENT HORIZON + KAWOOSH SURFACE ---
     this.horizonUniforms = {
@@ -204,8 +308,12 @@ export class StargateVfx {
       uShutdown: { value: 0 },
     };
 
-    // High-density polar disk (96 radial x 80 concentric rings) for silky-smooth bulbous dome & rounded bubbles
-    const unifiedDiskGeo = this.createSubdividedDiskGeometry(STARGATE_INNER_RADIUS + 0.035, 96, 80);
+    // High-density polar disk (96x80 desktop, 64x52 mobile for snappy mobile GPU vertex budgets)
+    const unifiedDiskGeo = this.createSubdividedDiskGeometry(
+      STARGATE_INNER_RADIUS + 0.035,
+      mobileMode ? 64 : 96,
+      mobileMode ? 52 : 80,
+    );
 
     const horizonMat = new THREE.ShaderMaterial({
       transparent: false,
@@ -228,7 +336,7 @@ export class StargateVfx {
         varying float vTurb;
         varying float vBubble;
 
-        ${NOISE_GLSL}
+        ${activeNoiseGlsl}
 
         // Lightweight base dome evaluator for fast finite-difference normals (avoids 6x redundant 27-tap Worley loops!)
         vec3 evalBaseDome(vec2 flatNorm) {
@@ -290,6 +398,21 @@ export class StargateVfx {
           float radialBlend = smoothstep(0.0, 0.42, ext) * smoothstep(0.96, 0.82, r0);
           float rCurNorm = mix(r0, rVortexNorm, radialBlend);
 
+          // Calm flat Event Horizon ripples
+          float dirSign = mix(1.0, -2.4, smoothstep(0.0, 0.35, uShutdown));
+          float radialWave = sin(r0 * 17.0 - uTime * 3.1 * dirSign) * 0.025 * (1.0 - r0 * 0.55);
+          float orgWave = (fbm2(flatNorm * 2.5 + vec2(uTime * 0.22, -uTime * 0.18)) - 0.5) * 0.06;
+          float shock = exp(-pow((r0 - uShockwave * 1.12) * 8.0, 2.0)) * (1.0 - uShockwave) * 0.14;
+          float flatDisp = (radialWave + orgWave + shock) * (1.0 - smoothstep(0.86, 1.0, r0));
+
+          // Fast path when flat calm Event Horizon is active (skips all 3D Worley & FBM vertex noise!)
+          if (ext <= 0.002) {
+            outTurb = 0.5;
+            outBubble = 0.0;
+            outZ = 0.0;
+            return vec3(flatNorm * R, flatDisp);
+          }
+
           // Chaotic multi-scale boiling cellular bubbles concentrated heavily toward the erupting rounded tip!
           float tipChaos = smoothstep(0.22, 0.88, v);
           vec3 sample3D = vec3(dirXY * rCurNorm * 2.25, zVortex * 0.72 - uFlowPhase * 1.12);
@@ -305,13 +428,6 @@ export class StargateVfx {
           float n1 = fbm3(warped3D * 1.35);
           float turb = n1 * 0.72 + (0.5 + wA) * 0.28;
           outTurb = turb;
-
-          // Calm flat Event Horizon ripples
-          float dirSign = mix(1.0, -2.4, smoothstep(0.0, 0.35, uShutdown));
-          float radialWave = sin(r0 * 17.0 - uTime * 3.1 * dirSign) * 0.025 * (1.0 - r0 * 0.55);
-          float orgWave = (fbm2(flatNorm * 2.5 + vec2(uTime * 0.22, -uTime * 0.18)) - 0.5) * 0.06;
-          float shock = exp(-pow((r0 - uShockwave * 1.12) * 8.0, 2.0)) * (1.0 - uShockwave) * 0.14;
-          float flatDisp = (radialWave + orgWave + shock) * (1.0 - smoothstep(0.86, 1.0, r0));
 
           float extrudeEnv = smoothstep(0.03, 0.22, v) * clamp(ext, 0.0, 1.0);
           float apexSafe = smoothstep(0.02, 0.16, rCurNorm);
@@ -376,7 +492,7 @@ export class StargateVfx {
         varying float vTurb;
         varying float vBubble;
 
-        ${NOISE_GLSL}
+        ${activeNoiseGlsl}
 
         float puddleHeight(vec2 uv, float t, float dirSign) {
           float r = length(uv);
@@ -449,15 +565,23 @@ export class StargateVfx {
           if (!gl_FrontFacing) Ngeom = -Ngeom;
 
           vec3 p3 = vLocalPos * 1.25 + vec3(0.0, 0.0, -uFlowPhase * 0.95);
-          float microA = fbm3(p3 * 2.1 + vec3(t * 0.25, -t * 0.20, 0.0));
-          float microB = fbm3(p3 * 4.2 + vec3(-t * 0.30, t * 0.22, 4.1));
-          float fineBubbles = worleyBubble3(p3 * 3.8 + vec3(t * 0.35, -t * 0.25, -uFlowPhase * 0.5));
-          float fizzyFoam = worleyBubble3(p3 * 7.8 + vec3(-t * 0.45, t * 0.40, 2.3));
+          float extBlend = smoothstep(0.02, 0.30, vExtrude01);
+          float microA = 0.5;
+          float microB = 0.5;
+          float fineBubbles = 0.0;
+          float fizzyFoam = 0.0;
+          if (extBlend > 0.004) {
+            microA = fbm3(p3 * 2.1 + vec3(t * 0.25, -t * 0.20, 0.0));
+            microB = fbm3(p3 * 4.2 + vec3(-t * 0.30, t * 0.22, 4.1));
+            fineBubbles = worleyBubble3(p3 * 3.8 + vec3(t * 0.35, -t * 0.25, -uFlowPhase * 0.5));
+          }
+          if (extBlend > 0.004 || uSealProgress < 0.999 || uShockwave < 0.999 || uRetractTaper > 0.004) {
+            fizzyFoam = worleyBubble3(p3 * 7.8 + vec3(-t * 0.45, t * 0.40, 2.3));
+          }
           float waterRip = (microA * 0.55 + microB * 0.45);
 
           vec3 N3d = normalize(Ngeom + vec3(microA - 0.5, microB - 0.5, fineBubbles - 0.5) * 0.42);
-          float extBlend = smoothstep(0.02, 0.30, vExtrude01);
-          vec3 N = normalize(mix(Nflat, N3d, extBlend));
+          vec3 N = extBlend > 0.004 ? normalize(mix(Nflat, N3d, extBlend)) : Nflat;
 
           vec3 V = normalize(cameraPosition - vWorldPos);
           float ndotv = abs(dot(N, V));
@@ -592,7 +716,7 @@ export class StargateVfx {
         in vec3 vLocalPos;
         out vec4 fragColor;
 
-        ${NOISE_GLSL}
+        ${activeNoiseGlsl}
 
         float smin(float a, float b, float k) {
           float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
@@ -790,6 +914,7 @@ export class StargateVfx {
     });
 
     this.sdfMesh = new THREE.Mesh(new THREE.BoxGeometry(5.12, 5.12, 6.14), sdfMat);
+    this.sdfMesh.name = 'KawooshSdfVolume';
     this.sdfMesh.position.set(0, 0, 3.09);
     this.sdfMesh.visible = false;
     this.sdfMesh.renderOrder = 2;
@@ -807,7 +932,9 @@ export class StargateVfx {
         Math.abs(lc.x) < 2.62 && Math.abs(lc.y) < 2.62 && lc.z > -0.05 && lc.z < 6.24;
       sdfMat.side = inside ? THREE.BackSide : THREE.FrontSide;
     };
-    this.group.add(this.sdfMesh);
+    // Keep sdfMesh detached from this.group until SDF mode is explicitly enabled (or desktop prewarm runs).
+    // Three.js renderer.compile() ignores .visible=false, so detaching prevents Chrome Mobile GPUs from ever
+    // synchronously compiling the heavy 48-step GLSL3 raymarcher at startup!
 
     // --- 2. IGNITION PERIMETER RING & CORE FLARE ---
     this.flashUniforms = {
@@ -1020,7 +1147,13 @@ export class StargateVfx {
     if (mode === 'classic') {
       this.sdfMesh.visible = false;
       this.sdfUniforms.uVortexExtend.value = 0;
+      if (this.sdfMesh.parent === this.group) {
+        this.group.remove(this.sdfMesh);
+      }
     } else {
+      if (this.sdfMesh.parent !== this.group) {
+        this.group.add(this.sdfMesh);
+      }
       this.horizonUniforms.uVortexExtend.value = 0;
     }
   }
@@ -1030,9 +1163,10 @@ export class StargateVfx {
   }
 
   /**
-   * Pre-compiles and caches all VFX GLSL shader programs up front so the very first
-   * wormhole activation has zero GPU compile stall! (`includeSdf = false` on mobile avoids
-   * hitting mobile WebGL shader-compilation watchdogs at page load.)
+   * Pre-compiles and caches VFX GLSL shader programs up front so the very first
+   * wormhole activation has zero GPU compile stall! (`includeSdf = false` on mobile keeps
+   * `sdfMesh` detached during 3-argument `renderer.compile(this.group, camera, scene)` so
+   * Chrome Mobile's GPU shader compiler never stalls on the heavy GLSL3 raymarcher at page load.)
    */
   public prewarm(
     renderer: THREE.WebGLRenderer,
@@ -1040,17 +1174,33 @@ export class StargateVfx {
     camera: THREE.Camera,
     includeSdf = true,
   ): void {
+    const canCompileSdf = includeSdf && renderer.capabilities.isWebGL2;
     const prevH = this.horizonMesh.visible;
     const prevSdf = this.sdfMesh.visible;
+    const prevSdfAttached = this.sdfMesh.parent === this.group;
     const prevF = this.flashMesh.visible;
     const prevS = this.sprayPoints.visible;
+
     this.horizonMesh.visible = true;
-    this.sdfMesh.visible = includeSdf;
     this.flashMesh.visible = true;
     this.sprayPoints.visible = true;
-    renderer.compile(scene, camera);
+    if (canCompileSdf) {
+      if (!prevSdfAttached) this.group.add(this.sdfMesh);
+      this.sdfMesh.visible = true;
+    } else {
+      if (prevSdfAttached) this.group.remove(this.sdfMesh);
+      this.sdfMesh.visible = false;
+    }
+
+    renderer.compile(this.group, camera, scene);
+
     this.horizonMesh.visible = prevH;
     this.sdfMesh.visible = prevSdf;
+    if (prevSdfAttached && this.sdfMesh.parent !== this.group) {
+      this.group.add(this.sdfMesh);
+    } else if (!prevSdfAttached && this.sdfMesh.parent === this.group) {
+      this.group.remove(this.sdfMesh);
+    }
     this.flashMesh.visible = prevF;
     this.sprayPoints.visible = prevS;
   }

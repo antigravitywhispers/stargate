@@ -86,6 +86,22 @@ const CLIP_FILES: Readonly<Record<ClipId, string>> = {
   gate_travel: './audio/gate_travel.mp3',
 };
 
+const CORE_PRELOAD_CLIPS: readonly ClipId[] = [
+  'dhd_press_1',
+  'dhd_press_2',
+  'dhd_press_3',
+  'dhd_dome',
+  'gate_spin',
+  'chevron_encode',
+  'chevron_lock',
+  'kawoosh',
+  'event_horizon_loop',
+  'gate_close',
+  'dial_fail',
+  'iris_close',
+  'iris_open',
+];
+
 interface ActiveLoop {
   source: AudioBufferSourceNode;
   gain: GainNode;
@@ -96,8 +112,9 @@ export class StargateAudioEngine {
   private masterGain: GainNode | null = null;
   private readonly buffers = new Map<ClipId, AudioBuffer>();
   private readonly rawBytes = new Map<ClipId, ArrayBuffer>();
+  private readonly inFlightFetches = new Map<ClipId, Promise<void>>();
   private fetchStarted = false;
-  private decodeStarted = false;
+  private decodeQueueRunning = false;
 
   private muted = false;
   private volume = 0.9;
@@ -123,27 +140,61 @@ export class StargateAudioEngine {
     return this.muted;
   }
 
-  /** Starts fetching audio clips immediately at page load so the very first click has zero latency. */
-  public preload(): void {
+  /**
+   * Fetches core Stargate dialing/iris clips in small staggered batches so mobile browsers
+   * aren't overwhelmed by 30 parallel network + decode requests; rare/visitor clips load on demand.
+   */
+  public preload(mobileMode = false): void {
     if (this.fetchStarted) return;
     this.fetchStarted = true;
-    const entries = Object.entries(CLIP_FILES) as Array<[ClipId, string]>;
-    void Promise.all(
-      entries.map(async ([id, url]) => {
-        try {
-          const resp = await fetch(url);
-          if (!resp.ok) return;
-          const arr = await resp.arrayBuffer();
-          this.rawBytes.set(id, arr);
-          if (this.ctx && !this.buffers.has(id)) {
-            const decoded = await this.ctx.decodeAudioData(arr.slice(0));
-            this.buffers.set(id, decoded);
-          }
-        } catch {
-          // Graceful fallback if offline
+    const ids: readonly ClipId[] = mobileMode
+      ? CORE_PRELOAD_CLIPS
+      : (Object.keys(CLIP_FILES) as ClipId[]);
+    void this.fetchInBatches(ids, mobileMode ? 3 : 6);
+  }
+
+  private async fetchInBatches(ids: readonly ClipId[], batchSize: number): Promise<void> {
+    for (let i = 0; i < ids.length; i += batchSize) {
+      const slice = ids.slice(i, i + batchSize);
+      await Promise.all(slice.map((id) => this.fetchSingleClip(id)));
+    }
+  }
+
+  private fetchSingleClip(id: ClipId): Promise<void> {
+    if (this.buffers.has(id) || this.rawBytes.has(id)) return Promise.resolve();
+    const existing = this.inFlightFetches.get(id);
+    if (existing) return existing;
+
+    const p = (async () => {
+      try {
+        const resp = await fetch(CLIP_FILES[id]);
+        if (!resp.ok) return;
+        const arr = await resp.arrayBuffer();
+        this.rawBytes.set(id, arr);
+        if (this.ctx && !this.buffers.has(id)) {
+          await this.decodeSingleClip(id);
         }
-      }),
-    );
+      } catch {
+        // Graceful fallback if offline
+      } finally {
+        this.inFlightFetches.delete(id);
+      }
+    })();
+    this.inFlightFetches.set(id, p);
+    return p;
+  }
+
+  private async decodeSingleClip(id: ClipId): Promise<void> {
+    if (!this.ctx || this.buffers.has(id)) return;
+    const arr = this.rawBytes.get(id);
+    if (!arr) return;
+    try {
+      const decoded = await this.ctx.decodeAudioData(arr.slice(0));
+      this.buffers.set(id, decoded);
+      this.rawBytes.delete(id);
+    } catch {
+      // Ignore malformed decode
+    }
   }
 
   public unlock(): void {
@@ -174,27 +225,22 @@ export class StargateAudioEngine {
       void this.ctx.resume();
     }
 
-    this.preload();
-    if (!this.decodeStarted) {
-      this.decodeStarted = true;
-      void this.decodeCachedBytes();
+    if (!this.decodeQueueRunning) {
+      this.decodeQueueRunning = true;
+      void this.decodeCachedBytesSequentially();
     }
   }
 
-  private async decodeCachedBytes(): Promise<void> {
-    if (!this.ctx) return;
-    const entries = Array.from(this.rawBytes.entries());
-    await Promise.all(
-      entries.map(async ([id, arr]) => {
-        if (this.buffers.has(id) || !this.ctx) return;
-        try {
-          const decoded = await this.ctx.decodeAudioData(arr.slice(0));
-          this.buffers.set(id, decoded);
-        } catch {
-          // Ignore malformed decode
-        }
-      }),
-    );
+  private async decodeCachedBytesSequentially(): Promise<void> {
+    try {
+      const ids = Array.from(this.rawBytes.keys());
+      for (const id of ids) {
+        if (!this.ctx) break;
+        await this.decodeSingleClip(id);
+      }
+    } finally {
+      this.decodeQueueRunning = false;
+    }
   }
 
   private playBufferOneShot(
@@ -205,7 +251,24 @@ export class StargateAudioEngine {
   ): boolean {
     if (!this.ctx || !this.masterGain) return false;
     const buf = this.buffers.get(id);
-    if (!buf) return false;
+    if (!buf) {
+      // Fetch & decode on demand if this was a lazy mobile clip, then play once ready
+      void this.fetchSingleClip(id).then(() => {
+        if (!this.ctx || !this.masterGain) return;
+        const ready = this.buffers.get(id);
+        if (!ready) return;
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = ready;
+        src.playbackRate.setValueAtTime(playbackRate, now);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(gainLevel, now);
+        src.connect(g);
+        g.connect(this.masterGain);
+        src.start(now, Math.min(offsetSec, Math.max(0, ready.duration - 0.05)));
+      });
+      return true;
+    }
 
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();

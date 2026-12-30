@@ -35,7 +35,6 @@ interface VisitorRig {
   hatPomBaseY?: number;
   goauldEyeMaterials?: THREE.MeshStandardMaterial[];
   goauldGlowSprites?: THREE.Sprite[];
-  goauldEyeLight?: THREE.PointLight;
   defaultEyeHex?: number;
   giftLidPivot?: THREE.Group;
   symbiote?: GoauldSymbioteRig;
@@ -51,7 +50,6 @@ interface RingTransporterRig {
   beamCoreMat: THREE.MeshBasicMaterial;
   beamOuter: THREE.Mesh;
   beamOuterMat: THREE.MeshBasicMaterial;
-  light: THREE.PointLight;
   floorClipPlane: THREE.Plane;
 }
 
@@ -315,6 +313,8 @@ export class HolidayEasterEggManager {
   private serpentGuards: [SerpentGuardRig, SerpentGuardRig] | null = null;
   private activeSerpentGuards = false;
   private ringRig: RingTransporterRig | null = null;
+  /** Single shared PointLight pre-attached at construction so NUM_POINT_LIGHTS never mutates after frame 0! */
+  private readonly sharedAccentLight = new THREE.PointLight(0xffa818, 0, 16, 1.5);
   private stateElapsed = 0;
   private greetingPlayed = false;
   private gateCloseTriggered = false;
@@ -328,16 +328,19 @@ export class HolidayEasterEggManager {
   constructor(hooks: EasterEggHooks) {
     this.hooks = hooks;
     this.group.name = 'HolidayEasterEggs';
+    this.sharedAccentLight.name = 'EasterEggSharedAccentLight';
+    this.sharedAccentLight.intensity = 0;
+    this.group.add(this.sharedAccentLight);
     this.scheduleNextRandomDelay();
   }
 
   /**
-   * Pre-builds and caches all 3 visitor rigs + the 5-ring Transport Ring stack once, then
-   * pre-compiles their clipped WebGL shader programs via `renderer.compile()` so incoming
-   * travelers spawn with ZERO geometry allocation or shader-compilation hitch!
+   * Pre-builds and caches all visitor rigs + Serpent Guards + Transport Ring stack once on desktop,
+   * compiling ONLY `this.group` against `scene` so NUM_POINT_LIGHTS stays constant and mobile GPUs
+   * never stall at startup.
    */
   public prewarm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
-    this.ensureCachedAssets();
+    this.ensureAllCachedAssets();
     const prevStates: Array<{ obj: THREE.Object3D; vis: boolean }> = [];
     for (const kind of ALL_VISITOR_KINDS) {
       const rig = this.cachedRigs[kind];
@@ -375,31 +378,25 @@ export class HolidayEasterEggManager {
       this.ringRig.beamOuter.visible = true;
     }
 
-    renderer.compile(scene, camera);
+    renderer.compile(this.group, camera, scene);
 
     for (const entry of prevStates) {
       entry.obj.visible = entry.vis;
     }
   }
 
-  private ensureCachedAssets(): void {
-    if (!this.cachedRigs.cat) {
-      const cat = this.buildChristmasCatHiRes(false);
-      this.attachPortalClipPlane(cat.root);
-      cat.root.visible = false;
-      this.group.add(cat.root);
-      this.cachedRigs.cat = cat;
-    }
-    if (!this.cachedRigs['goauld-cat']) {
-      const gCat = this.buildChristmasCatHiRes(true);
-      this.attachPortalClipPlane(gCat.root);
-      gCat.root.visible = false;
-      this.group.add(gCat.root);
-      this.cachedRigs['goauld-cat'] = gCat;
-    }
-    if (!this.cachedRigs.shiba) {
+  private ensureVisitorAsset(kind: EasterEggVisitorKind): VisitorRig {
+    const existing = this.cachedRigs[kind];
+    if (existing) return existing;
+
+    let built: VisitorRig;
+    if (kind === 'cat') {
+      built = this.buildChristmasCatHiRes(false);
+    } else if (kind === 'goauld-cat') {
+      built = this.buildChristmasCatHiRes(true);
+    } else if (kind === 'shiba') {
       const shibaParts = buildShibaInuRig();
-      const shiba: VisitorRig = {
+      built = {
         root: shibaParts.root,
         legs: shibaParts.legs,
         tail: shibaParts.tail,
@@ -408,25 +405,20 @@ export class HolidayEasterEggManager {
         walkSpeed: 11.2,
         baseYOffset: 0.0,
       };
-      this.attachPortalClipPlane(shiba.root);
-      shiba.root.visible = false;
-      this.group.add(shiba.root);
-      this.cachedRigs.shiba = shiba;
+    } else if (kind === 'goauld-santa') {
+      built = this.buildSantaWithPresentHiRes(true);
+    } else {
+      built = this.buildSantaWithPresentHiRes(false);
     }
-    if (!this.cachedRigs.santa) {
-      const santa = this.buildSantaWithPresentHiRes(false);
-      this.attachPortalClipPlane(santa.root);
-      santa.root.visible = false;
-      this.group.add(santa.root);
-      this.cachedRigs.santa = santa;
-    }
-    if (!this.cachedRigs['goauld-santa']) {
-      const gs = this.buildSantaWithPresentHiRes(true);
-      this.attachPortalClipPlane(gs.root);
-      gs.root.visible = false;
-      this.group.add(gs.root);
-      this.cachedRigs['goauld-santa'] = gs;
-    }
+
+    this.attachPortalClipPlane(built.root);
+    built.root.visible = false;
+    this.group.add(built.root);
+    this.cachedRigs[kind] = built;
+    return built;
+  }
+
+  private ensureSerpentGuardsAsset(): [SerpentGuardRig, SerpentGuardRig] {
     if (!this.serpentGuards) {
       const leftGuard = buildSerpentGuardJaffaRig();
       const rightGuard = buildSerpentGuardJaffaRig();
@@ -437,6 +429,10 @@ export class HolidayEasterEggManager {
       this.group.add(leftGuard.root, rightGuard.root);
       this.serpentGuards = [leftGuard, rightGuard];
     }
+    return this.serpentGuards;
+  }
+
+  private ensureRingTransporterAsset(): RingTransporterRig {
     if (!this.ringRig) {
       const pad = getRingTransporterPadXZ(false);
       const padY = this.hooks.sampleGroundHeight(pad.x, pad.z);
@@ -444,6 +440,15 @@ export class HolidayEasterEggManager {
       this.ringRig.root.visible = false;
       this.group.add(this.ringRig.root);
     }
+    return this.ringRig;
+  }
+
+  private ensureAllCachedAssets(): void {
+    for (const kind of ALL_VISITOR_KINDS) {
+      this.ensureVisitorAsset(kind);
+    }
+    this.ensureSerpentGuardsAsset();
+    this.ensureRingTransporterAsset();
   }
 
   private attachPortalClipPlane(root: THREE.Group): void {
@@ -479,7 +484,7 @@ export class HolidayEasterEggManager {
         (sp.material as THREE.SpriteMaterial).opacity = 0;
       }
     }
-    if (rig.goauldEyeLight) rig.goauldEyeLight.intensity = 0;
+    this.sharedAccentLight.intensity = 0;
     if (rig.giftLidPivot) rig.giftLidPivot.rotation.set(0, 0, 0);
     if (rig.symbiote) rig.symbiote.root.visible = false;
   }
@@ -507,7 +512,7 @@ export class HolidayEasterEggManager {
     rr.beamOuter.visible = false;
     rr.beamCoreMat.opacity = 0;
     rr.beamOuterMat.opacity = 0;
-    rr.light.intensity = 0;
+    this.sharedAccentLight.intensity = 0;
   }
 
   private scheduleNextRandomDelay(): void {
@@ -775,7 +780,7 @@ export class HolidayEasterEggManager {
         }
       }
       // Classic SG-1 Goa'uld golden-white eye flare during pad pause ("JAFFA, KREE!" / deep Goa'uld meow!)
-      if (isGoauld && rig.goauldEyeMaterials && rig.goauldGlowSprites && rig.goauldEyeLight) {
+      if (isGoauld && rig.goauldEyeMaterials && rig.goauldGlowSprites) {
         const startU = isGoauldCat ? 0.175 : 0.235;
         const peakInU = isGoauldCat ? 0.205 : 0.275;
         const fadeStartU = isGoauldCat ? 0.305 : 0.40;
@@ -802,7 +807,17 @@ export class HolidayEasterEggManager {
           sp.scale.set(sc * 1.38, sc * 0.96, 1);
           (sp.material as THREE.SpriteMaterial).opacity = Math.min(1, glow * 0.98);
         }
-        rig.goauldEyeLight.intensity = glow * (isGoauldCat ? 0.48 : 0.55);
+        if (!(isCat && u >= 0.56)) {
+          this.sharedAccentLight.color.setHex(0xffa818);
+          this.sharedAccentLight.distance = 2.4;
+          this.sharedAccentLight.decay = 2.0;
+          this.sharedAccentLight.position.set(
+            pos.x + Math.sin(rig.root.rotation.y) * 0.45,
+            pos.y + (isGoauldCat ? 0.76 : 1.62),
+            pos.z + Math.cos(rig.root.rotation.y) * 0.45,
+          );
+          this.sharedAccentLight.intensity = glow * (isGoauldCat ? 0.48 : 0.55);
+        }
       }
 
       // Goa'uld Symbiote emerging from Goa'uld Santa's present, wiggling & snapping jaws for ~1.3s, then going back in!
@@ -911,7 +926,6 @@ export class HolidayEasterEggManager {
   }
 
   private spawnVisitor(kind: EasterEggVisitorKind): void {
-    this.ensureCachedAssets();
     if (this.activeRig) {
       this.resetRigVisuals(this.activeRig);
     }
@@ -926,20 +940,19 @@ export class HolidayEasterEggManager {
     this.ringSoundPlayed = false;
 
     const isBunker = this.hooks.isSgcBunker();
-    const rig = this.cachedRigs[kind]!;
+    const rig = this.ensureVisitorAsset(kind);
     this.resetRigVisuals(rig);
     this.activeRig = rig;
 
     if (kind === 'cat' || kind === 'goauld-cat') {
       // 15.6s total: walk out, meow / Goa'uld eye-flare deep meow, walk to Ring Transporter & beam away!
       this.walkDuration = kind === 'goauld-cat' ? 15.8 : 15.2;
-      if (this.ringRig) {
-        const pad = getRingTransporterPadXZ(isBunker);
-        const padY = this.hooks.sampleGroundHeight(pad.x, pad.z);
-        this.ringRig.root.position.set(pad.x, padY, pad.z);
-        this.ringRig.floorClipPlane.constant = -(padY - 0.01);
-        this.ringRig.root.visible = true;
-      }
+      const rr = this.ensureRingTransporterAsset();
+      const pad = getRingTransporterPadXZ(isBunker);
+      const padY = this.hooks.sampleGroundHeight(pad.x, pad.z);
+      rr.root.position.set(pad.x, padY, pad.z);
+      rr.floorClipPlane.constant = -(padY - 0.01);
+      rr.root.visible = true;
     } else if (kind === 'goauld-santa') {
       // 13.0s gives a generous ~2.5s pause for eye flare + present lid opening + wiggling symbiote + "JAFFA, KREE!"
       this.walkDuration = 13.0;
@@ -954,9 +967,10 @@ export class HolidayEasterEggManager {
     rig.root.position.set(startPos.x, startPos.y + rig.baseYOffset, startPos.z);
     rig.root.visible = true;
 
-    if (kind === 'goauld-santa' && this.activeSerpentGuards && this.serpentGuards) {
+    if (kind === 'goauld-santa' && this.activeSerpentGuards) {
+      const guards = this.ensureSerpentGuardsAsset();
       for (let idx = 0; idx < 2; idx++) {
-        const guard = this.serpentGuards[idx];
+        const guard = guards[idx];
         const side: -1 | 1 = idx === 0 ? -1 : 1;
         const off = computeSerpentGuardFormationOffset(0, side, isBunker);
         const gx = startPos.x + off.lateral;
@@ -1119,10 +1133,6 @@ export class HolidayEasterEggManager {
     beamOuter.visible = false;
     root.add(beamOuter);
 
-    const light = new THREE.PointLight(0xd8f0ff, 0, 16, 1.5);
-    light.position.set(0, 1.15, 0);
-    root.add(light);
-
     return {
       root,
       rings,
@@ -1131,7 +1141,6 @@ export class HolidayEasterEggManager {
       beamCoreMat,
       beamOuter,
       beamOuterMat,
-      light,
       floorClipPlane,
     };
   }
@@ -1172,7 +1181,11 @@ export class HolidayEasterEggManager {
     const pulse = 1.0 + Math.sin(elapsed * 30.0) * 0.035;
     rr.beamCore.scale.set(pulse, 1.0, pulse);
     rr.beamOuter.scale.set(1.0 + energy * 0.12, 1.0, 1.0 + energy * 0.12);
-    rr.light.intensity = (0.8 + energy * 16.0) * (ringT < 0.92 ? 1.0 : 0.0);
+    this.sharedAccentLight.color.setHex(0xd8f0ff);
+    this.sharedAccentLight.distance = 16;
+    this.sharedAccentLight.decay = 1.5;
+    this.sharedAccentLight.position.set(rr.root.position.x, rr.root.position.y + 1.15, rr.root.position.z);
+    this.sharedAccentLight.intensity = (0.8 + energy * 16.0) * (ringT < 0.92 ? 1.0 : 0.0);
   }
 
   /**
@@ -1280,16 +1293,11 @@ export class HolidayEasterEggManager {
     const goauldEyeMaterials: THREE.MeshStandardMaterial[] = [];
     const goauldGlowSprites: THREE.Sprite[] = [];
     const goauldGlowTex = isGoauld ? createGoauldGlowTexture() : null;
-    let goauldEyeLight: THREE.PointLight | undefined;
     if (isGoauld) {
       const browCrest = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), goldMat);
       browCrest.scale.set(1.25, 0.72, 0.42);
       browCrest.position.set(0, 0.105, 0.198);
       head.add(browCrest);
-
-      goauldEyeLight = new THREE.PointLight(0xffa818, 0, 1.6, 2.2);
-      goauldEyeLight.position.set(0, 0.04, 0.34);
-      head.add(goauldEyeLight);
     }
 
     const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.205, 24, 20), furMat);
@@ -1481,7 +1489,6 @@ export class HolidayEasterEggManager {
       hatPomBaseY: 0.24,
       goauldEyeMaterials: isGoauld ? goauldEyeMaterials : undefined,
       goauldGlowSprites: isGoauld ? goauldGlowSprites : undefined,
-      goauldEyeLight,
       defaultEyeHex: isGoauld ? 0xb6f536 : undefined,
       walkSpeed: 10.5,
       baseYOffset: 0.0,
@@ -1634,17 +1641,12 @@ export class HolidayEasterEggManager {
     const goauldEyeMaterials: THREE.MeshStandardMaterial[] = [];
     const goauldGlowSprites: THREE.Sprite[] = [];
     const goauldGlowTex = isGoauld ? createGoauldGlowTexture() : null;
-    let goauldEyeLight: THREE.PointLight | undefined;
     if (isGoauld) {
       // Subtle golden System Lord brow crest on forehead above spectacles
       const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), goldMat);
       crest.scale.set(1.2, 0.75, 0.45);
       crest.position.set(0, 0.125, 0.22);
       head.add(crest);
-
-      goauldEyeLight = new THREE.PointLight(0xffa818, 0, 1.8, 2.2);
-      goauldEyeLight.position.set(0, 0.055, 0.36);
-      head.add(goauldEyeLight);
     }
 
     for (const sx of [-1, 1]) {
@@ -1864,7 +1866,6 @@ export class HolidayEasterEggManager {
       hatPomBaseY: 0.315,
       goauldEyeMaterials: isGoauld ? goauldEyeMaterials : undefined,
       goauldGlowSprites: isGoauld ? goauldGlowSprites : undefined,
-      goauldEyeLight,
       defaultEyeHex: isGoauld ? 0x152232 : undefined,
       giftLidPivot: isGoauld ? giftLidPivot : undefined,
       symbiote,

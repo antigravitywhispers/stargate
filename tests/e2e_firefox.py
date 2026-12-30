@@ -887,6 +887,15 @@ def main() -> int:
         client.execute_js("window.__stargateApp.closeOrAbort();")
         time.sleep(0.25)
 
+        # Verify discreet mobile-only visitor menu button stays strictly hidden on desktop!
+        desktop_visitor_display = client.execute_js(
+            "return getComputedStyle(document.getElementById('btn-visitor-menu')).display;"
+        )
+        assert desktop_visitor_display == "none", (
+            f"Mobile visitor menu button should be hidden on desktop, got display={desktop_visitor_display}"
+        )
+        print("[PASS] Discreet mobile-only visitor menu button is cleanly hidden on desktop")
+
         # 10. Assert zero runtime JS errors on desktop
         errs = client.execute_js("return window.__testErrors;")
         assert errs == [], f"Unexpected runtime page errors: {errs}"
@@ -999,6 +1008,58 @@ def run_mobile_emulated_smoke(http_port: int) -> None:
             """
         )
         assert m_overflow == [], f"Mobile HUD top-left overflow detected: {m_overflow}"
+
+        # Verify discreet mobile visitor menu is visible on mobile, opens cleanly inside 390x844, and triggers a visitor!
+        assert m_client.execute_js("return document.body.classList.contains('is-mobile');") is True, (
+            "Expected body.is-mobile class on mobile profile!"
+        )
+        mob_vbtn_display = m_client.execute_js(
+            "return getComputedStyle(document.getElementById('btn-visitor-menu')).display;"
+        )
+        assert mob_vbtn_display != "none", f"Expected mobile visitor button visible, got display={mob_vbtn_display}"
+        assert m_client.execute_js("return document.getElementById('visitor-menu').hidden;") is True
+
+        m_client.execute_js("document.getElementById('btn-visitor-menu').click();")
+        time.sleep(0.18)
+        assert m_client.execute_js("return document.getElementById('visitor-menu').hidden;") is False, (
+            "Expected visitor menu popover to open when tapping #btn-visitor-menu!"
+        )
+        menu_bounds = m_client.execute_js(
+            """
+            const r = document.getElementById('visitor-menu').getBoundingClientRect();
+            const items = document.querySelectorAll('#visitor-menu .visitor-menu-item').length;
+            return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: window.innerWidth, vh: window.innerHeight, items };
+            """
+        )
+        assert menu_bounds["items"] == 6, f"Expected 6 visitor menu items, got {menu_bounds}"
+        assert menu_bounds["left"] >= 0 and menu_bounds["right"] <= menu_bounds["vw"] + 1.5, (
+            f"Mobile visitor menu overflows horizontally: {menu_bounds}"
+        )
+        assert menu_bounds["top"] >= 0 and menu_bounds["bottom"] <= menu_bounds["vh"] + 1.5, (
+            f"Mobile visitor menu overflows vertically: {menu_bounds}"
+        )
+        s_mob_menu = SHOT_DIR / "16b_mobile_visitor_menu_open.png"
+        m_client.screenshot(s_mob_menu)
+        assert_non_blank_screenshot(s_mob_menu)
+
+        # Tap Shiba Inu inside visitor menu -> closes menu and starts incoming visitor sequence!
+        m_client.execute_js("window.__stargateApp.setSpeedMultiplier(10.0);")
+        m_client.execute_js("document.querySelector('#visitor-menu [data-visitor=\"shiba\"]').click();")
+        time.sleep(0.25)
+        assert m_client.execute_js("return document.getElementById('visitor-menu').hidden;") is True, (
+            "Visitor menu should close immediately after picking a visitor!"
+        )
+        st_mob_vis = m_client.execute_js("return window.__stargateApp.getState();")
+        assert st_mob_vis["phase"] in ("CHEVRON_CASCADE", "KAWOOSH", "ACTIVE"), (
+            f"Expected incoming visitor sequence after tapping Shiba Inu, got {st_mob_vis}"
+        )
+        m_client.execute_js("window.__stargateApp.closeOrAbort();")
+        deadline = time.time() + 5.0
+        while time.time() < deadline:
+            if m_client.execute_js("return window.__stargateApp.getState().phase;") == "IDLE":
+                break
+            time.sleep(0.06)
+        print("[PASS] 16b_mobile_visitor_menu_open.png verified discreet mobile visitor menu open + Shiba Inu trigger!")
 
         # Trigger classic kawoosh -> ACTIVE on mobile codepath
         m_client.execute_js("window.__stargateApp.setSpeedMultiplier(10.0);")
