@@ -7,12 +7,14 @@ import {
   type GoauldSymbioteRig,
   type SerpentGuardRig,
 } from './goauldModels';
+import { buildShibaInuRig } from './shibaModel';
 
-export type EasterEggVisitorKind = 'cat' | 'goauld-cat' | 'santa' | 'goauld-santa';
+export type EasterEggVisitorKind = 'cat' | 'goauld-cat' | 'shiba' | 'santa' | 'goauld-santa';
 
 const ALL_VISITOR_KINDS: readonly EasterEggVisitorKind[] = [
   'cat',
   'goauld-cat',
+  'shiba',
   'santa',
   'goauld-santa',
 ];
@@ -27,6 +29,7 @@ interface VisitorRig {
   legs: THREE.Object3D[];
   tail?: THREE.Object3D;
   head?: THREE.Object3D;
+  lowerJaw?: THREE.Group;
   arms?: THREE.Object3D;
   hatPom?: THREE.Object3D;
   hatPomBaseY?: number;
@@ -62,6 +65,7 @@ export interface EasterEggHooks {
   closeWormhole: () => void;
   playCatMeow: () => void;
   playGoauldCatMeow: () => void;
+  playShibaBark: () => void;
   playSantaHoHoHo: () => void;
   playGoauldJaffaKree: () => void;
   playRingTransporter: () => void;
@@ -393,6 +397,22 @@ export class HolidayEasterEggManager {
       this.group.add(gCat.root);
       this.cachedRigs['goauld-cat'] = gCat;
     }
+    if (!this.cachedRigs.shiba) {
+      const shibaParts = buildShibaInuRig();
+      const shiba: VisitorRig = {
+        root: shibaParts.root,
+        legs: shibaParts.legs,
+        tail: shibaParts.tail,
+        head: shibaParts.head,
+        lowerJaw: shibaParts.lowerJaw,
+        walkSpeed: 11.2,
+        baseYOffset: 0.0,
+      };
+      this.attachPortalClipPlane(shiba.root);
+      shiba.root.visible = false;
+      this.group.add(shiba.root);
+      this.cachedRigs.shiba = shiba;
+    }
     if (!this.cachedRigs.santa) {
       const santa = this.buildSantaWithPresentHiRes(false);
       this.attachPortalClipPlane(santa.root);
@@ -444,6 +464,7 @@ export class HolidayEasterEggManager {
     rig.root.rotation.set(0, 0, 0);
     for (const leg of rig.legs) leg.rotation.set(0, 0, 0);
     if (rig.head) rig.head.rotation.set(0, 0, 0);
+    if (rig.lowerJaw) rig.lowerJaw.rotation.set(0, 0, 0);
     if (rig.arms) rig.arms.rotation.set(0, 0, 0);
     if (rig.goauldEyeMaterials) {
       const baseHex = rig.defaultEyeHex ?? 0x152232;
@@ -471,7 +492,7 @@ export class HolidayEasterEggManager {
     guard.head.rotation.set(0, 0, 0);
     guard.rightArm.rotation.set(0, 0, 0);
     guard.leftArm.rotation.set(0, 0, 0);
-    for (const em of guard.eyeMaterials) em.emissiveIntensity = 1.9;
+    for (const em of guard.eyeMaterials) em.emissiveIntensity = 0.98;
     guard.staffGlowMat.emissiveIntensity = 0.9;
   }
 
@@ -549,18 +570,21 @@ export class HolidayEasterEggManager {
     this.greetingPlayed = false;
     this.gateCloseTriggered = false;
     this.impactPlayed = false;
-    this.exitSide = chosen === 'cat' || chosen === 'goauld-cat' ? -1 : 1;
+    this.exitSide =
+      chosen === 'cat' || chosen === 'goauld-cat' || chosen === 'shiba' ? -1 : 1;
 
     // Keep the Iris state intact during incoming dialing — once the wormhole connects,
-    // good Santa & the Cat transmit a valid IDC ("Code received!"), while Goa'uld visitors hit the closed Iris!
+    // friendly Santa, Cat & Shiba Inu transmit a valid IDC ("Code received!"), while Goa'uld visitors hit the closed Iris!
     const label =
       chosen === 'cat'
         ? 'Holiday Cat'
         : chosen === 'goauld-cat'
           ? 'System Lord Bastet'
-          : chosen === 'goauld-santa'
-            ? 'System Lord Claus'
-            : 'North Pole';
+          : chosen === 'shiba'
+            ? 'Shiba Inu'
+            : chosen === 'goauld-santa'
+              ? 'System Lord Claus'
+              : 'North Pole';
     this.hooks.triggerIncomingWormhole(label);
     return chosen;
   }
@@ -644,16 +668,18 @@ export class HolidayEasterEggManager {
 
       const isCat = this.activeKind === 'cat' || this.activeKind === 'goauld-cat';
       const isGoauldCat = this.activeKind === 'goauld-cat';
+      const isShiba = this.activeKind === 'shiba';
       const isGoauldSanta = this.activeKind === 'goauld-santa';
       const isGoauld = isGoauldCat || isGoauldSanta;
       const isBunker = this.hooks.isSgcBunker();
 
-      // Pause on the Stargate pad and play meow / deep Goa'uld meow / "Ho ho ho!" / "JAFFA, KREE!"
+      // Pause on the Stargate pad and play meow / deep Goa'uld meow / Shiba bark / "Ho ho ho!" / "JAFFA, KREE!"
       const greetThreshold = isCat ? 0.19 : 0.25;
       if (!this.greetingPlayed && u >= greetThreshold) {
         this.greetingPlayed = true;
         if (isGoauldCat) this.hooks.playGoauldCatMeow();
         else if (isCat) this.hooks.playCatMeow();
+        else if (isShiba) this.hooks.playShibaBark();
         else if (isGoauldSanta) this.hooks.playGoauldJaffaKree();
         else this.hooks.playSantaHoHoHo();
       }
@@ -699,19 +725,33 @@ export class HolidayEasterEggManager {
         rig.root.rotation.y = THREE.MathUtils.lerp(rig.root.rotation.y, -0.22, Math.min(1, dt * 5));
       }
 
-      // Animate walking cycle, tail wag, jolly greeting nod, Goa'uld eye-glow flare, and present symbiote!
+      // Animate walking cycle, tail wag, jolly greeting nod, Shiba happy bark jaw, Goa'uld eye-glow flare, and present symbiote!
       const cycle = elapsed * rig.walkSpeed * (moving ? 1.0 : 0.22);
-      const stride = moving ? (isCat ? 0.52 : 0.48) : 0.02;
+      const stride = moving ? (isCat || isShiba ? 0.54 : 0.48) : 0.02;
       for (let i = 0; i < rig.legs.length; i++) {
         const phase = rig.legs.length === 4 ? (i === 0 || i === 3 ? 0 : Math.PI) : i % 2 === 0 ? 0 : Math.PI;
         rig.legs[i].rotation.x = Math.sin(cycle + phase) * stride;
       }
       if (moving) {
-        rig.root.position.y += Math.abs(Math.sin(cycle)) * (isCat ? 0.038 : 0.048);
+        rig.root.position.y += Math.abs(Math.sin(cycle)) * (isCat || isShiba ? 0.042 : 0.048);
       }
       if (rig.tail) {
-        rig.tail.rotation.z = Math.sin(elapsed * 5.0) * 0.32;
-        rig.tail.rotation.x = 0.28 + Math.sin(elapsed * 2.4) * 0.10;
+        if (isShiba) {
+          // Energetic happy Shiba donut-tail wag (extra fast when greeting & barking!)
+          const wagRate = moving ? 10.5 : 16.5;
+          rig.tail.rotation.z = Math.sin(elapsed * wagRate) * (moving ? 0.26 : 0.40);
+          rig.tail.rotation.x = Math.sin(elapsed * 5.0) * 0.06;
+        } else {
+          rig.tail.rotation.z = Math.sin(elapsed * 5.0) * 0.32;
+          rig.tail.rotation.x = 0.28 + Math.sin(elapsed * 2.4) * 0.10;
+        }
+      }
+      if (rig.lowerJaw && isShiba) {
+        // Happy open-mouth Shiba smile while walking, lively barking jaw snaps during pad pause!
+        const barking = !moving && u >= 0.24 && u <= 0.43;
+        rig.lowerJaw.rotation.x = barking
+          ? 0.14 + 0.34 * Math.pow(0.5 + 0.5 * Math.sin(elapsed * 18.0), 1.6)
+          : 0.12 + 0.04 * Math.sin(elapsed * 6.0);
       }
       if (rig.head) {
         if (!moving && isGoauld) {
@@ -722,7 +762,13 @@ export class HolidayEasterEggManager {
           const pitchToCam = THREE.MathUtils.clamp(-Math.atan2(camPos.y - headWorldY, horizDist), -0.52, 0.38);
           rig.head.rotation.y = THREE.MathUtils.lerp(rig.head.rotation.y, 0, Math.min(1, dt * 8));
           rig.head.rotation.x = THREE.MathUtils.lerp(rig.head.rotation.x, pitchToCam, Math.min(1, dt * 8));
+        } else if (!moving && isShiba) {
+          // Curious playful Shiba head tilt & cheerful bark-nod facing the viewer!
+          rig.head.rotation.y = Math.sin(elapsed * 4.5) * 0.22;
+          rig.head.rotation.z = Math.sin(elapsed * 3.2) * 0.16;
+          rig.head.rotation.x = -0.14 + Math.sin(elapsed * 14.0) * 0.10;
         } else {
+          rig.head.rotation.z = 0;
           rig.head.rotation.y = moving ? Math.sin(elapsed * 2.2) * 0.10 : Math.sin(elapsed * 3.8) * 0.22;
           // Cute upward chin tilt during meow / jovial laugh nod during "Ho ho ho!"
           rig.head.rotation.x = moving ? 0 : isCat ? -0.14 + Math.sin(elapsed * 5.5) * 0.08 : Math.sin(elapsed * 9.0) * 0.12;
@@ -810,7 +856,8 @@ export class HolidayEasterEggManager {
           guard.head.rotation.y = moving ? Math.sin(elapsed * 2.0 + idx) * 0.06 : 0;
           guard.staffGlowMat.emissiveIntensity = 0.85 + salutePulse * 2.4;
           for (const em of guard.eyeMaterials) {
-            em.emissiveIntensity = 1.9 + salutePulse * 1.8;
+            // Keep ruby-red jewel intensity strictly in deep crimson range under ACES Filmic tone mapping
+            em.emissiveIntensity = 0.98 + salutePulse * 0.38;
           }
         }
       }
@@ -896,6 +943,8 @@ export class HolidayEasterEggManager {
     } else if (kind === 'goauld-santa') {
       // 13.0s gives a generous ~2.5s pause for eye flare + present lid opening + wiggling symbiote + "JAFFA, KREE!"
       this.walkDuration = 13.0;
+    } else if (kind === 'shiba') {
+      this.walkDuration = 11.8;
     } else {
       this.walkDuration = 11.4;
     }
@@ -1698,30 +1747,50 @@ export class HolidayEasterEggManager {
     hatGroup.add(hatPom);
 
     // Articulated Arms + Plush White Cuffs + Sculpted Mittens holding a Detailed Wrapped Gift!
+    // Built directly from Shoulder -> Elbow -> Wrist vectors via quaternion alignment (zero Euler sign flips!)
     const arms = new THREE.Group();
     arms.position.set(0, 1.24, 0.05);
     root.add(arms);
 
+    const upAxis = new THREE.Vector3(0, 1, 0);
+    const makeLimbCapsule = (
+      start: THREE.Vector3,
+      end: THREE.Vector3,
+      radius: number,
+      mat: THREE.Material,
+    ): THREE.Mesh => {
+      const vec = new THREE.Vector3().subVectors(end, start);
+      const len = Math.max(0.02, vec.length() - radius * 1.15);
+      const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, len, 10, 16), mat);
+      mesh.position.addVectors(start, end).multiplyScalar(0.5);
+      mesh.quaternion.setFromUnitVectors(upAxis, vec.clone().normalize());
+      mesh.castShadow = true;
+      return mesh;
+    };
+
+    const giftCenterY = isGoauld ? -0.22 : -0.15;
     for (const sx of [-1, 1]) {
-      const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.088, 0.22, 10, 16), velvetRedMat);
-      upperArm.position.set(sx * 0.36, -0.10, 0.10);
-      upperArm.rotation.set(0.55, 0, sx * 0.24);
-      upperArm.castShadow = true;
+      const shoulderPt = new THREE.Vector3(sx * 0.34, 0.04, -0.02);
+      const elbowPt = new THREE.Vector3(sx * 0.37, -0.16, 0.13);
+      const wristPt = new THREE.Vector3(sx * 0.25, giftCenterY - 0.02, 0.42);
+
+      const upperArm = makeLimbCapsule(shoulderPt, elbowPt, 0.084, velvetRedMat);
+      upperArm.name = sx < 0 ? 'SantaUpperArmLeft' : 'SantaUpperArmRight';
       arms.add(upperArm);
 
-      const foreArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.082, 0.22, 10, 16), velvetRedMat);
-      foreArm.position.set(sx * 0.30, -0.20, 0.30);
-      foreArm.rotation.set(1.38, 0, -sx * 0.24);
-      foreArm.castShadow = true;
+      const foreArm = makeLimbCapsule(elbowPt, wristPt, 0.078, velvetRedMat);
+      foreArm.name = sx < 0 ? 'SantaForeArmLeft' : 'SantaForeArmRight';
       arms.add(foreArm);
 
-      const wristCuff = new THREE.Mesh(new THREE.TorusGeometry(0.084, 0.030, 10, 16), plushWhiteMat);
-      wristCuff.position.set(sx * 0.26, -0.22, 0.42);
+      const foreDir = new THREE.Vector3().subVectors(wristPt, elbowPt).normalize();
+      const wristCuff = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.030, 10, 16), plushWhiteMat);
+      wristCuff.position.copy(wristPt);
+      wristCuff.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), foreDir);
       arms.add(wristCuff);
 
       const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.082, 14, 12), leatherMat);
       mitt.scale.set(0.95, 0.85, 1.15);
-      mitt.position.set(sx * 0.24, -0.22, 0.49);
+      mitt.position.set(sx * 0.24, giftCenterY - 0.02, 0.49);
       arms.add(mitt);
     }
 

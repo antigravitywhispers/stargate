@@ -499,124 +499,180 @@ export function buildSerpentGuardJaffaRig(): SerpentGuardRig {
     root.add(pRim);
   }
 
-  // --- 4. ICONIC SERPENT GUARD HOODED COBRA HELMET (serpent_guard_helmet.jpg!) ---
+  // --- 4. FULLY ENCLOSED SERPENT GUARD HOODED COBRA HELMET (serpent_guard_helmet.jpg!) ---
   const head = new THREE.Group();
   head.position.set(0, 1.66, 0.02);
   root.add(head);
 
-  // 3-tier curved segmented metallic throat/chin plate beneath the overhanging cobra snout
+  // Solid dark metallic inner face/skull enclosure running continuously from gorget collar up into the cobra dome
+  // so there is ZERO hollow gap or missing-face silhouette from any viewing angle!
+  const helmetCore = new THREE.Mesh(new THREE.CylinderGeometry(0.158, 0.148, 0.38, 22), darkSteelMat);
+  helmetCore.name = 'SerpentGuardHelmetCore';
+  helmetCore.position.set(0, 0.05, -0.005);
+  helmetCore.castShadow = true;
+  head.add(helmetCore);
+
+  const skullFill = new THREE.Mesh(new THREE.SphereGeometry(0.165, 18, 14), darkSteelMat);
+  skullFill.position.set(0, 0.21, 0.0);
+  head.add(skullFill);
+
+  // Heavy 3-tier interlocking V-shield throat/chin armor wrapping continuously right up under the cobra snout!
   for (let t = 0; t < 3; t++) {
+    const rTop = 0.162 - t * 0.009;
+    const rBot = 0.154 - t * 0.011;
+    const ty = 0.068 - t * 0.072;
     const throatPlate = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.135 - t * 0.008, 0.145 - t * 0.008, 0.072, 16),
-      darkSteelMat,
+      new THREE.CylinderGeometry(rTop, rBot, 0.082, 20, 1, false, -Math.PI * 0.56, Math.PI * 1.12),
+      pewterMat,
     );
-    throatPlate.position.set(0, 0.02 - t * 0.068, 0.02);
+    throatPlate.position.set(0, ty, 0.022);
+    throatPlate.castShadow = true;
     head.add(throatPlate);
 
-    const throatGold = new THREE.Mesh(
-      new THREE.TorusGeometry(0.140 - t * 0.008, 0.006, 6, 16, Math.PI * 0.9),
+    // Sculpted vertical central seam rib + subtle antique-gold trim edging matching serpent_guard_helmet.jpg
+    const throatTrim = new THREE.Mesh(
+      new THREE.TorusGeometry(rBot + 0.003, 0.0055, 6, 18, Math.PI * 0.96),
       goldTrimMat,
     );
-    throatGold.rotation.x = Math.PI / 2;
-    throatGold.rotation.z = -Math.PI * 0.45;
-    throatGold.position.set(0, -0.012 - t * 0.068, 0.02);
-    head.add(throatGold);
+    throatTrim.rotation.x = Math.PI / 2;
+    throatTrim.rotation.z = -Math.PI * 0.48;
+    throatTrim.position.set(0, ty - 0.036, 0.022);
+    head.add(throatTrim);
   }
+  const throatSpine = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.225, 0.028), darkSteelMat);
+  throatSpine.position.set(0, -0.005, 0.175);
+  head.add(throatSpine);
 
-  // Broad sculpted cobra dome & overhanging flared hood brow (tighter in Z so ruby eyes & snout sit proudly proud!)
-  const crown = new THREE.Mesh(new THREE.SphereGeometry(0.19, 22, 16), pewterMat);
-  crown.scale.set(1.42, 0.56, 1.02);
-  crown.position.set(0, 0.255, -0.02);
+  // Solid broad cobra dome & overhanging flared hood brow seamlessly capping the entire head
+  const crown = new THREE.Mesh(new THREE.SphereGeometry(0.205, 24, 18), pewterMat);
+  crown.scale.set(1.48, 0.54, 1.06);
+  crown.position.set(0, 0.275, -0.015);
   crown.castShadow = true;
   head.add(crown);
 
-  // Flared upper cobra brow cowl ridge with golden-brass trim sweeping over both ruby eyes!
-  const browRidge = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.042, 0.18), pewterMat);
-  browRidge.position.set(0, 0.245, 0.115);
-  browRidge.rotation.x = 0.22;
-  head.add(browRidge);
-  const browTrim = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.012, 0.022), goldTrimMat);
-  browTrim.position.set(0, 0.232, 0.205);
-  head.add(browTrim);
+  // Sweeping overhanging cobra brow shield curving down cleanly over the recessed ruby jewel eyes
+  const browShield = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.048, 0.21), pewterMat);
+  browShield.position.set(0, 0.258, 0.105);
+  browShield.rotation.x = 0.24;
+  browShield.castShadow = true;
+  head.add(browShield);
 
-  // Sculpted golden forehead medallion & crest
+  const browGoldEdge = new THREE.Mesh(new THREE.BoxGeometry(0.415, 0.011, 0.018), goldTrimMat);
+  browGoldEdge.position.set(0, 0.236, 0.208);
+  head.add(browGoldEdge);
+
+  // Signature golden circular forehead emblem centered above the cobra nose bridge
   const browMedallion = new THREE.Mesh(new THREE.TorusGeometry(0.030, 0.009, 8, 16), goldTrimMat);
-  browMedallion.position.set(0, 0.268, 0.195);
-  browMedallion.rotation.x = -0.35;
+  browMedallion.position.set(0, 0.272, 0.198);
+  browMedallion.rotation.x = -0.38;
   head.add(browMedallion);
+  const browCenterDot = new THREE.Mesh(new THREE.SphereGeometry(0.014, 10, 8), goldTrimMat);
+  browCenterDot.position.set(0, 0.272, 0.202);
+  head.add(browCenterDot);
 
-  // 6 overlapping stepped metallic side hood plates flanking left & right (signature wide cobra hood!)
-  const hoodPlateRadii = [0.34, 0.36, 0.34, 0.30, 0.25, 0.20];
-  for (let p = 0; p < hoodPlateRadii.length; p++) {
-    const w = hoodPlateRadii[p];
-    const py = 0.215 - p * 0.062;
-    const pz = -0.01 - p * 0.005;
+  // 6 tightly overlapping metallic lateral cobra hood plates (zero gaps!) wrapping into the solid rear cowl
+  const hoodPlateWidths = [0.33, 0.35, 0.33, 0.295, 0.255, 0.21];
+  for (let p = 0; p < hoodPlateWidths.length; p++) {
+    const w = hoodPlateWidths[p];
+    const py = 0.222 - p * 0.058;
+    const pz = -0.012 - p * 0.005;
     for (const sx of [-1, 1]) {
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(w * 0.58, 0.056, 0.20 - p * 0.01), pewterMat);
-      plate.position.set(sx * (w * 0.72), py, pz);
-      plate.rotation.set(0.06, -sx * 0.22, -sx * (0.20 - p * 0.035));
+      const plate = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.62, 0.068, 0.225 - p * 0.008),
+        pewterMat,
+      );
+      plate.position.set(sx * (w * 0.64), py, pz);
+      plate.rotation.set(0.05, -sx * 0.20, -sx * (0.16 - p * 0.025));
       plate.castShadow = true;
       head.add(plate);
 
-      // Antique-gold etched edge accent along each stepped hood segment
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(w * 0.60, 0.010, 0.016), goldTrimMat);
-      trim.position.set(sx * (w * 0.73), py - 0.024, pz + (0.098 - p * 0.005));
-      trim.rotation.set(0.06, -sx * 0.22, -sx * (0.20 - p * 0.035));
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(w * 0.63, 0.009, 0.015), goldTrimMat);
+      trim.position.set(sx * (w * 0.65), py - 0.030, pz + (0.110 - p * 0.004));
+      trim.rotation.set(0.05, -sx * 0.20, -sx * (0.16 - p * 0.025));
       head.add(trim);
     }
   }
 
-  // Rear curved cobra hood cowl closing the back of the helmet cleanly
-  const backHood = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.20, 0.42, 18, 1, false, Math.PI * 0.55, Math.PI * 0.9), pewterMat);
-  backHood.position.set(0, 0.06, -0.05);
+  // Full solid rear cobra hood cowl enclosing the back & sides smoothly
+  const backHood = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.245, 0.205, 0.44, 20, 1, false, Math.PI * 0.45, Math.PI * 1.1),
+    pewterMat,
+  );
+  backHood.position.set(0, 0.06, -0.045);
   head.add(backHood);
 
-  // Forward-projecting angular cobra snout/beak sloping downward between the ruby eyes!
-  const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.115, 0.24, 4), pewterMat);
-  snout.rotation.set(Math.PI / 2 + 0.36, Math.PI / 4, 0);
-  snout.scale.set(0.95, 1.0, 0.72);
-  snout.position.set(0, 0.165, 0.195);
-  snout.castShadow = true;
-  head.add(snout);
+  // Heavy unified cobra face/snout armor (broad bridge + sculpted armored cheeks + tapered downward cobra nose)
+  // Completely encloses the upper face & connects seamlessly into the 3-tier throat shield below!
+  const upperFaceMask = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.16), darkSteelMat);
+  upperFaceMask.position.set(0, 0.168, 0.132);
+  head.add(upperFaceMask);
 
-  const snoutTip = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.044, 0.065), darkSteelMat);
-  snoutTip.position.set(0, 0.118, 0.292);
+  const snoutBridge = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.122, 0.25, 4), pewterMat);
+  snoutBridge.rotation.set(Math.PI / 2 + 0.34, Math.PI / 4, 0);
+  snoutBridge.scale.set(1.06, 1.0, 0.78);
+  snoutBridge.position.set(0, 0.168, 0.195);
+  snoutBridge.castShadow = true;
+  head.add(snoutBridge);
+
+  const snoutTip = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.052, 0.078), pewterMat);
+  snoutTip.position.set(0, 0.116, 0.292);
+  snoutTip.castShadow = true;
   head.add(snoutTip);
 
-  const snoutGold = new THREE.Mesh(new THREE.BoxGeometry(0.108, 0.012, 0.072), goldTrimMat);
-  snoutGold.position.set(0, 0.096, 0.295);
-  head.add(snoutGold);
+  const snoutLip = new THREE.Mesh(new THREE.BoxGeometry(0.118, 0.013, 0.082), goldTrimMat);
+  snoutLip.position.set(0, 0.092, 0.294);
+  head.add(snoutLip);
 
-  // Recessed glowing RUBY-RED slanted Serpent Guard eyes positioned strictly proud of the helmet face!
+  // Solid sculpted metallic cheek plates flanking the snout + circular gold hinge medallions
+  for (const sx of [-1, 1]) {
+    const cheekArmor = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.105, 0.155), pewterMat);
+    cheekArmor.position.set(sx * 0.128, 0.138, 0.148);
+    cheekArmor.rotation.set(0.14, sx * 0.38, -sx * 0.14);
+    cheekArmor.castShadow = true;
+    head.add(cheekArmor);
+
+    const cheekGoldLine = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.010, 0.016), goldTrimMat);
+    cheekGoldLine.position.set(sx * 0.132, 0.092, 0.212);
+    cheekGoldLine.rotation.set(0.14, sx * 0.38, -sx * 0.14);
+    head.add(cheekGoldLine);
+
+    const cheekDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.016, 14), goldTrimMat);
+    cheekDisc.rotation.z = Math.PI / 2;
+    cheekDisc.position.set(sx * 0.186, 0.136, 0.168);
+    head.add(cheekDisc);
+  }
+
+  // Deep glossy faceted RUBY-RED JEWEL EYES (pure saturated crimson kept strictly below ACES orange-shift!)
   const eyeMaterials: THREE.MeshStandardMaterial[] = [];
+  const jewelSpecularMat = new THREE.MeshBasicMaterial({ color: 0xff5a68 });
   for (const sx of [-1, 1]) {
     const eMat = new THREE.MeshStandardMaterial({
-      color: 0xff181c,
-      emissive: new THREE.Color(0xff1810),
-      emissiveIntensity: 2.6,
-      roughness: 0.10,
+      color: 0x9e0008,
+      emissive: new THREE.Color(0xc80004),
+      emissiveIntensity: 0.98,
+      roughness: 0.06,
+      metalness: 0.18,
     });
     eyeMaterials.push(eMat);
 
-    // Dark recessed cheek/eye frame flanking the tapered snout
-    const socket = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.042, 0.04), leatherMat);
-    socket.position.set(sx * 0.105, 0.188, 0.212);
-    socket.rotation.set(0.08, sx * 0.28, -sx * 0.30);
-    head.add(socket);
+    // Dark recessed metallic eye bezel framing the slanted ruby jewel
+    const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.096, 0.048, 0.036), leatherMat);
+    bezel.position.set(sx * 0.110, 0.194, 0.208);
+    bezel.rotation.set(0.08, sx * 0.32, -sx * 0.32);
+    head.add(bezel);
 
-    // Bright slanted ruby-red eye lens (clearly proud at z = +0.236 so it glares out unmistakably!)
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), eMat);
+    // Faceted almond-shaped ruby-red jewel lens proud of the bezel!
+    const eye = new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 1), eMat);
     eye.name = sx < 0 ? 'SerpentGuardEyeLeft' : 'SerpentGuardEyeRight';
-    eye.scale.set(1.38, 0.56, 0.62);
-    eye.position.set(sx * 0.108, 0.188, 0.236);
-    eye.rotation.set(0.06, sx * 0.28, -sx * 0.30);
+    eye.scale.set(1.42, 0.56, 0.58);
+    eye.position.set(sx * 0.112, 0.194, 0.232);
+    eye.rotation.set(0.06, sx * 0.32, -sx * 0.32);
     head.add(eye);
 
-    // Gold circular cheek medallion (prominent in serpent_guard_helmet.jpg!)
-    const cheekDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.014, 12), goldTrimMat);
-    cheekDisc.rotation.z = Math.PI / 2;
-    cheekDisc.position.set(sx * 0.175, 0.125, 0.165);
-    head.add(cheekDisc);
+    // Crisp glossy ruby facet gleam catching the light like cut red resin/ruby glass
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), jewelSpecularMat);
+    glint.position.set(sx * 0.116, 0.202, 0.252);
+    head.add(glint);
   }
 
   // --- 5. LEFT ARM (READY) & RIGHT ARM WIELDING FULL-LENGTH MA'TOK STAFF WEAPON ---

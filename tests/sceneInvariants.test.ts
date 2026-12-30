@@ -9,6 +9,7 @@ import {
   buildSerpentGuardJaffaRig,
   computeSerpentGuardFormationOffset,
 } from '../src/scene/goauldModels';
+import { buildShibaInuRig } from '../src/scene/shibaModel';
 import { createEnvironments } from '../src/scene/environments';
 import stargateSrc from '../src/scene/stargate.ts?raw';
 import vfxSrc from '../src/scene/vfx.ts?raw';
@@ -76,7 +77,7 @@ describe('3D material & geometry invariants', () => {
     const snowEnv = envs.find((e) => e.id === 'snowy-forest')!;
     const bunkerEnv = envs.find((e) => e.id === 'sgc-bunker')!;
 
-    for (const kind of ['cat', 'goauld-cat', 'santa', 'goauld-santa'] as const) {
+    for (const kind of ['cat', 'goauld-cat', 'shiba', 'santa', 'goauld-santa'] as const) {
       for (const exitSide of [-1, 1]) {
         for (let step = 0; step <= 100; step++) {
           const u = step / 100;
@@ -202,16 +203,29 @@ describe('3D material & geometry invariants', () => {
     expect(sym.root.visible).toBe(false);
     expect(lidPivot.rotation.z).toBe(0);
 
-    // Serpent Guard Jaffa rig builds cleanly with 2 articulated legs, cobra helmet ruby eyes clearing helmet crown along +Z
+    // Serpent Guard Jaffa rig has a fully enclosed armored head core + deep crimson ruby jewel eyes clearing the bezel
     const guard = buildSerpentGuardJaffaRig();
     expect(guard.legs.length).toBe(2);
     expect(guard.eyeMaterials.length).toBe(2);
+    const helmetCore = guard.head.getObjectByName('SerpentGuardHelmetCore') as THREE.Mesh | undefined;
+    expect(helmetCore).toBeDefined();
+    helmetCore!.geometry.computeBoundingBox();
+    const coreBox = helmetCore!.geometry.boundingBox!;
+    expect(coreBox.max.y - coreBox.min.y).toBeGreaterThanOrEqual(0.35); // Continuously encloses throat through crown
     const leftEye = guard.head.getObjectByName('SerpentGuardEyeLeft');
     const rightEye = guard.head.getObjectByName('SerpentGuardEyeRight');
     expect(leftEye).toBeDefined();
     expect(rightEye).toBeDefined();
     expect(leftEye!.position.z).toBeGreaterThan(0.22);
     expect(rightEye!.position.z).toBeGreaterThan(0.22);
+    for (const em of guard.eyeMaterials) {
+      // Pure saturated ruby-red linear chromaticity + bounded emissive intensity so ACES Filmic never washes ruby out to orange
+      expect(em.color.r).toBeGreaterThan(0.25);
+      expect(em.color.g).toBeLessThan(0.02);
+      expect(em.emissive.r).toBeGreaterThan(0.45);
+      expect(em.emissive.g).toBeLessThan(0.02);
+      expect(em.emissiveIntensity).toBeLessThanOrEqual(1.25);
+    }
 
     for (const side of [-1, 1] as const) {
       const emergeOff = computeSerpentGuardFormationOffset(0.05, side, true);
@@ -219,5 +233,12 @@ describe('3D material & geometry invariants', () => {
       const bunkerOff = computeSerpentGuardFormationOffset(0.35, side, true);
       expect(Math.abs(bunkerOff.lateral)).toBeLessThan(1.25); // Stays cleanly on SGC embarkation ramp
     }
+
+    // Shiba Inu rig builds cleanly with 4 legs, head, barking lower jaw, and curled spitz tail
+    const shiba = buildShibaInuRig();
+    expect(shiba.legs.length).toBe(4);
+    expect(shiba.head).toBeDefined();
+    expect(shiba.lowerJaw).toBeDefined();
+    expect(shiba.tail).toBeDefined();
   });
 });

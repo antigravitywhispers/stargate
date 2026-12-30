@@ -390,6 +390,7 @@ function bootstrap(): void {
     closeWormhole: () => dialController.abortOrClose(),
     playCatMeow: () => audio.playCatMeow(),
     playGoauldCatMeow: () => audio.playGoauldCatMeow(),
+    playShibaBark: () => audio.playShibaBark(),
     playSantaHoHoHo: () => audio.playSantaHoHoHo(),
     playGoauldJaffaKree: () => audio.playGoauldJaffaKree(),
     playRingTransporter: () => audio.playRingTransporter(),
@@ -813,8 +814,11 @@ function bootstrap(): void {
       audio.unlock();
       const addr = CANONICAL_ADDRESSES.find((a) => a.id === presetSelect.value);
       dialController.forceKawoosh(addr);
-    } else if (e.code === 'KeyI') {
+    } else if (e.code === 'KeyT') {
       toggleIris();
+    } else if (e.code === 'KeyI') {
+      audio.unlock();
+      easterEggs.trigger('shiba');
     } else if (e.code === 'KeyV') {
       audio.unlock();
       easterEggs.trigger();

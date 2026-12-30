@@ -131,6 +131,24 @@
       "loop": false,
       "source": "Goa'uld-modulated deep booming System Lord cat meow"
     },
+    "shiba_bark_1": {
+      "file": "shiba_bark_1.mp3",
+      "durationSec": 1.60,
+      "loop": false,
+      "source": "ElevenLabs SFX v2 (Shiba Inu crisp alert double-bark)"
+    },
+    "shiba_bark_2": {
+      "file": "shiba_bark_2.mp3",
+      "durationSec": 1.80,
+      "loop": false,
+      "source": "ElevenLabs SFX v2 (Shiba Inu playful happy woof-yip)"
+    },
+    "shiba_bark_3": {
+      "file": "shiba_bark_3.mp3",
+      "durationSec": 2.00,
+      "loop": false,
+      "source": "ElevenLabs SFX v2 (Shiba Inu sassy expressive spitz yip-bark)"
+    },
     "santa_hohoho": {
       "file": "santa_hohoho.mp3",
       "source": "ElevenLabs SFX v2 (holiday Santa Easter egg jolly Ho Ho Ho)"

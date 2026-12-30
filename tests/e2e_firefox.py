@@ -410,7 +410,7 @@ def main() -> int:
         # Verify all audio clips in manifest.json + SFX audition options are served cleanly with HTTP 200
         import urllib.request
         m_data = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{http_port}/audio/manifest.json").read())
-        assert len(m_data.get("clips", {})) >= 27, f"Expected >=27 audio clips, got {len(m_data.get('clips', {}))}"
+        assert len(m_data.get("clips", {})) >= 30, f"Expected >=30 audio clips, got {len(m_data.get('clips', {}))}"
         for cid, info in m_data["clips"].items():
             raw = urllib.request.urlopen(f"http://127.0.0.1:{http_port}/audio/{info['file']}").read()
             assert len(raw) > 2000, f"Audio clip {cid} too small ({len(raw)} bytes)"
@@ -610,16 +610,20 @@ def main() -> int:
             time.sleep(0.05)
         print("[PASS] Verified all-scenes Iris, kawoosh suppression when closed, Goa'uld THUD block, and Good Santa IDC auto-open!")
 
-        # 10. Verify ALL 4 Sculpted Holiday Incoming-Wormhole Easter Eggs (Cat, Goa'uld Cat, Santa, Goa'uld Santa + Symbiote + 2 Serpent Guards!)
+        # 10. Verify ALL 5 Sculpted Incoming-Wormhole Easter Eggs (Cat, Goa'uld Cat, Shiba Inu, Santa, Goa'uld Santa + Symbiote + 2 Serpent Guards!)
         client.execute_js("window.__stargateApp.setCameraPreset('front');")
         for kind, shot_name, trigger_opts, pause_wait in [
             ("cat", "13_easter_egg_cat.png", None, 1.18),
             ("goauld-cat", "15b_easter_egg_goauld_cat.png", None, 1.25),
+            ("shiba", "15f_easter_egg_shiba.png", None, 1.22),
             ("santa", "14_easter_egg_santa.png", None, 1.18),
             ("goauld-santa", "15_easter_egg_goauld_santa.png", {"forceSerpentGuards": True}, 1.24),
         ]:
             client.execute_js("window.__stargateApp.setSpeedMultiplier(10.0);")
-            if trigger_opts is not None:
+            if kind == "shiba":
+                # Verify pressing 'I' directly triggers the Shiba Inu visitor!
+                client.execute_js("window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyI', bubbles: true }));")
+            elif trigger_opts is not None:
                 client.execute_js("window.__stargateApp.triggerEasterEgg(arguments[0], arguments[1]);", [kind, trigger_opts])
             else:
                 client.execute_js("window.__stargateApp.triggerEasterEgg(arguments[0]);", [kind])
@@ -664,6 +668,23 @@ def main() -> int:
                 client.screenshot(ep_close)
                 mc, sc = assert_non_blank_screenshot(ep_close)
                 print(f"[PASS] 15c_goauld_santa_symbiote_guards_closeup.png rendered (mean={mc:.1f}, std={sc:.1f})")
+                # Tight close-up of the right Serpent Guard's fully armored cobra helmet & ruby jewel eyes
+                client.execute_js("window.__stargateApp.setCameraPose([1.15, 2.38, 3.65], [1.15, 2.28, 2.15]);")
+                time.sleep(0.18)
+                ep_helm = SHOT_DIR / "15e_serpent_guard_helmet_closeup.png"
+                client.screenshot(ep_helm)
+                mh, sh = assert_non_blank_screenshot(ep_helm)
+                print(f"[PASS] 15e_serpent_guard_helmet_closeup.png rendered (mean={mh:.1f}, std={sh:.1f})")
+                client.execute_js("window.__stargateApp.setCameraPreset('front');")
+            if kind == "shiba":
+                # Capture tight close-up of the Shiba Inu on the Stargate dais!
+                client.execute_js("window.__stargateApp.setSpeedMultiplier(0.25);")
+                client.execute_js("window.__stargateApp.setCameraPose([-0.95, 1.52, 4.45], [0.0, 1.18, 2.65]);")
+                time.sleep(0.22)
+                ep_shiba = SHOT_DIR / "15g_shiba_closeup.png"
+                client.screenshot(ep_shiba)
+                msh, ssh = assert_non_blank_screenshot(ep_shiba)
+                print(f"[PASS] 15g_shiba_closeup.png rendered (mean={msh:.1f}, std={ssh:.1f})")
                 client.execute_js("window.__stargateApp.setCameraPreset('front');")
             if kind == "goauld-cat":
                 # Capture close-up of Goa'uld Cat with glowing golden eyes & royal gold collar!

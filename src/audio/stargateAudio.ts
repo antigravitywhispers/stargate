@@ -31,6 +31,9 @@ type ClipId =
   | 'cat_meow_deep'
   | 'cat_meow_random'
   | 'cat_meow_goauld'
+  | 'shiba_bark_1'
+  | 'shiba_bark_2'
+  | 'shiba_bark_3'
   | 'santa_hohoho'
   | 'santa_jaffa_kree'
   | 'ring_transporter'
@@ -42,6 +45,12 @@ const CAT_MEOW_CLIPS: readonly ClipId[] = [
   'cat_meow_throaty',
   'cat_meow_deep',
   'cat_meow_random',
+];
+
+const SHIBA_BARK_CLIPS: readonly ClipId[] = [
+  'shiba_bark_1',
+  'shiba_bark_2',
+  'shiba_bark_3',
 ];
 
 const CLIP_FILES: Readonly<Record<ClipId, string>> = {
@@ -68,6 +77,9 @@ const CLIP_FILES: Readonly<Record<ClipId, string>> = {
   cat_meow_deep: './audio/cat_meow_deep.mp3',
   cat_meow_random: './audio/cat_meow_random.mp3',
   cat_meow_goauld: './audio/cat_meow_goauld.mp3',
+  shiba_bark_1: './audio/shiba_bark_1.mp3',
+  shiba_bark_2: './audio/shiba_bark_2.mp3',
+  shiba_bark_3: './audio/shiba_bark_3.mp3',
   santa_hohoho: './audio/santa_hohoho.mp3',
   santa_jaffa_kree: './audio/santa_jaffa_kree.mp3',
   ring_transporter: './audio/ring_transporter.mp3',
@@ -93,6 +105,7 @@ export class StargateAudioEngine {
   private spinLoop: ActiveLoop | null = null;
   private humLoop: ActiveLoop | null = null;
   private lastCatMeowIdx = -1;
+  private lastShibaBarkIdx = -1;
 
   public isMuted(): boolean {
     return this.muted;
@@ -362,8 +375,8 @@ export class StargateAudioEngine {
 
   public playIrisThud(): void {
     this.unlock();
-    if (!this.playBufferOneShot('iris_thud', 1.0, 1.0)) {
-      this.playFallbackTone(78, 0.42, 0.28);
+    if (!this.playBufferOneShot('iris_thud', 1.55, 1.0)) {
+      this.playFallbackTone(78, 0.42, 0.36);
     }
   }
 
@@ -400,6 +413,19 @@ export class StargateAudioEngine {
     this.unlock();
     if (!this.playBufferOneShot('cat_meow_goauld', 1.0, 1.0)) {
       this.playFallbackTone(125, 0.7, 0.22);
+    }
+  }
+
+  public playShibaBark(): void {
+    this.unlock();
+    let idx = Math.floor(Math.random() * SHIBA_BARK_CLIPS.length);
+    if (idx === this.lastShibaBarkIdx && SHIBA_BARK_CLIPS.length > 1) {
+      idx = (idx + 1 + Math.floor(Math.random() * (SHIBA_BARK_CLIPS.length - 1))) % SHIBA_BARK_CLIPS.length;
+    }
+    this.lastShibaBarkIdx = idx;
+    const clip = SHIBA_BARK_CLIPS[idx];
+    if (!this.playBufferOneShot(clip, 0.96, 1.0)) {
+      this.playFallbackTone(480, 0.24, 0.16);
     }
   }
 
